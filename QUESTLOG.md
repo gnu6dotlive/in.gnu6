@@ -1801,3 +1801,26 @@ Consommateurs (2026-12-11, observé localement, rien de poussé) :
 Suivant (avant ce passage) : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
 l'extrusion (donneur : decklabv3 `src/render/extrude.js`) ; côté blob.in, rejouer le jeu de
 conformité en Rust.
+
+## EXTRUDE-01 — l'extrusion : une surface qui sort de sa source et y retourne
+
+**État : SOURCE + LOIS PASS (14 tests ; trois mutations manuelles, chacune rouge) / consommateurs non branchés / suite de MATTER-01, décidée par l'opérateur le 2026-12-11.**
+
+- `src/dynamics/spring-analytic.ts` : le ressort amorti par sa solution exacte (propagateur
+  analytique), celui du shell natif (GPUI), réécrit depuis ses équations ; indépendant de la
+  cadence, une nouvelle cible garde position et vitesse. `integrateScalar` reste où il sert.
+- `src/topology/extrusion.ts` : `Extrusion` (col et profondeur, trois styles, fermeture à
+  rebours, disparition seulement une fois revenue entière), `extrusionContributor` (l'extrusion
+  comme contributeur de la matière), `contentClip`.
+- `tests/laws/extrusion-laws.test.ts` : lois GPUI du ressort (tolérance 1e-9) ; lois de
+  l'extrusion, dont « rouverte pendant le retour, elle repart d'où elle est » (le défaut observé
+  dans decklabv3 M2 venait de la vue, qui recréait l'extrusion depuis le pied) et « la matière
+  dessine l'extrusion et son oracle l'accepte, image par image ».
+- Reçu : `docs/provenance/donor-decklab-extrusion-20261211.md` (donneur non committé : identité
+  par octets).
+
+Limite constatée : un col plus étroit que 2·arrondi est la limite connue de MATTER-01
+(`MISSED_CHROME`), pas un défaut de l'extrusion ; le test l'écarte explicitement.
+
+Suivant : rejouer le ressort et l'extrusion côté blob.in (jeu de conformité v2) ; brancher
+gnu6-live et decklabv3 sur ce module.
