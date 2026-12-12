@@ -33,5 +33,15 @@
   },
   "dependencies": {
     "pixi.js": "8.22.0"
-  }
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist"
+  ]
 }
