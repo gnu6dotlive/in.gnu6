@@ -23,12 +23,39 @@ const PROBES = [-0.5, -0.25, 0, 0.25, 0.5] as const;
 export type MatterSide = "top" | "right" | "bottom" | "left";
 export const MATTER_SIDES: readonly MatterSide[] = ["top", "right", "bottom", "left"];
 
-/** Chrome resting against a side: it spans [u0, u1] along the side and reaches `edge` into the frame. */
+/**
+ * Chrome resting against a side: it spans [u0, u1] along the side and reaches
+ * `edge` into the frame. MATTER-02: `round` rounds its two far corners (the
+ * shape's own, margin included); without it the box is square, as in v1.
+ */
 export interface MatterContributor {
   u0: number;
   u1: number;
   edge: number;
+  round?: number;
 }
+
+/**
+ * MATTER-02: a card near a side — a rounded box of half extents `a` (along its
+ * own width) and `b`, corner radius `r`, centred at (u, v) in the side's frame
+ * (u along the side, v into the frame) and turned by `th` radians. Its matter is
+ * the card inflated by the margin: a convex shape every point of which is the
+ * margin away from the card, so the contour keeps that distance all around, not
+ * only straight across.
+ */
+export interface MatterCard {
+  kind: "card";
+  u: number;
+  v: number;
+  a: number;
+  b: number;
+  r: number;
+  th: number;
+}
+
+export type MatterPiece = MatterContributor | MatterCard;
+
+const isCard = (piece: MatterPiece): piece is MatterCard => (piece as MatterCard).kind === "card";
 
 export interface MatterSettings {
   /** Free bezel, and the distance kept between chrome and the hole. */
@@ -37,6 +64,16 @@ export interface MatterSettings {
   fillet: number;
   /** Radius of the opening disk: the matter's convex corners. */
   round: number;
+  /**
+   * MATTER-02: the depth where no chrome rests (the bare frame). Defaults to
+   * the margin (v1: one number is both the bezel and the distance kept).
+   */
+  bezel?: number;
+  /**
+   * MATTER-02: keep the regularized side at or above the sampled one, so the
+   * margin holds at every sample, the chrome's rounded ends included. Off: v1.
+   */
+  keepRaw?: boolean;
 }
 
 export interface SideProfile {
@@ -46,11 +83,95 @@ export interface SideProfile {
   points: number[];
 }
 
-const depthAt = (contributors: readonly MatterContributor[], u: number, margin: number) => {
-  let depth = margin;
+// ── MATTER-02: the pieces' depths ─────────────────────────────────────────────
+
+/** A rounded box's depth at u: `top` flat, its far corners rounded by `round`. */
+function boxDepth(u0: number, u1: number, top: number, round: number, u: number): number {
+  const inside = Math.min(u - u0, u1 - u);
+  if (inside < 0) return Number.NEGATIVE_INFINITY;
+  const r = Math.max(0, Math.min(round, (u1 - u0) / 2, top));
+  if (inside >= r) return top;
+  return top - r + Math.sqrt(r * r - (r - inside) ** 2);
+}
+
+function cardGeometry(card: MatterCard, inflate: number) {
+  const r = Math.min(card.r, card.a, card.b);
+  const reach = r + inflate;
+  const ia = card.a - r;
+  const ib = card.b - r;
+  const c = Math.cos(card.th);
+  const s = Math.sin(card.th);
+  const at = (x: number, y: number): [number, number] => [
+    card.u + x * c - y * s,
+    card.v + x * s + y * c,
+  ];
+  return { reach, corners: [at(-ia, -ib), at(ia, -ib), at(ia, ib), at(-ia, ib)] };
+}
+
+/** The span [lo, hi] a card inflated by `inflate` covers along its side. */
+export function cardSpan(card: MatterCard, inflate: number): [number, number] {
+  const { reach, corners } = cardGeometry(card, inflate);
+  const us = corners.map((p) => p[0]);
+  return [Math.min(...us) - reach, Math.max(...us) + reach];
+}
+
+/**
+ * The top of a card inflated by `inflate` over u (the Minkowski sum of its inner
+ * rectangle and a disk of radius r + inflate), or −∞ where u misses it.
+ */
+export function cardTop(card: MatterCard, inflate: number, u: number): number {
+  const { reach, corners } = cardGeometry(card, inflate);
+  let top = Number.NEGATIVE_INFINITY;
+  for (const [cx, cy] of corners) {
+    const d = u - cx;
+    if (Math.abs(d) <= reach) top = Math.max(top, cy + Math.sqrt(reach * reach - d * d));
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const [px, py] = corners[i] as [number, number];
+    const [qx, qy] = corners[(i + 1) % 4] as [number, number];
+    let nx = qy - py;
+    let ny = -(qx - px);
+    const length = Math.hypot(nx, ny);
+    if (length < 1e-9) continue;
+    nx /= length;
+    ny /= length;
+    if (nx * ((px + qx) / 2 - card.u) + ny * ((py + qy) / 2 - card.v) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const ax = px + nx * reach;
+    const ay = py + ny * reach;
+    const bx = qx + nx * reach;
+    const by = qy + ny * reach;
+    if (Math.abs(bx - ax) < 1e-9 || u < Math.min(ax, bx) - 1e-9 || u > Math.max(ax, bx) + 1e-9)
+      continue;
+    top = Math.max(top, ay + ((by - ay) * (u - ax)) / (bx - ax));
+  }
+  return top;
+}
+
+/** Where a piece rests along its side. */
+export function pieceSpan(piece: MatterPiece, margin: number): [number, number] {
+  return isCard(piece) ? cardSpan(piece, margin) : [piece.u0, piece.u1];
+}
+
+/** How deep a piece's matter runs at u (margin included), or −∞ where it is not. */
+export function pieceDepth(piece: MatterPiece, margin: number, u: number): number {
+  if (isCard(piece)) return cardTop(piece, margin, u);
+  if (u < piece.u0 || u > piece.u1) return Number.NEGATIVE_INFINITY;
+  const top = margin + Math.max(0, piece.edge);
+  return piece.round ? boxDepth(piece.u0, piece.u1, top, piece.round, u) : top;
+}
+
+const depthAt = (
+  contributors: readonly MatterPiece[],
+  u: number,
+  margin: number,
+  bezel = margin,
+) => {
+  let depth = bezel;
   for (const contributor of contributors) {
-    if (u < contributor.u0 || u > contributor.u1) continue;
-    const value = margin + Math.max(0, contributor.edge);
+    const value = pieceDepth(contributor, margin, u);
     if (value > depth) depth = value;
   }
   return depth;
@@ -61,10 +182,11 @@ const depthAt = (contributors: readonly MatterContributor[], u: number, margin: 
  * the true one: a contributor's end between two samples is never missed.
  */
 export function sampleSide(
-  contributors: readonly MatterContributor[],
+  contributors: readonly MatterPiece[],
   span: { u0: number; u1: number },
   margin: number,
   step = MATTER_STEP,
+  bezel = margin,
 ): SideProfile {
   const { u0, u1 } = span;
   const length = u1 - u0;
@@ -74,7 +196,8 @@ export function sampleSide(
   for (let index = 0; index <= cells; index += 1) {
     const u = u0 + (length * index) / cells;
     let depth = 0;
-    for (const probe of PROBES) depth = Math.max(depth, depthAt(contributors, u + probe, margin));
+    for (const probe of PROBES)
+      depth = Math.max(depth, depthAt(contributors, u + probe, margin, bezel));
     points[index] = depth;
   }
   return { u0, u1, step: length / cells, points };
@@ -109,22 +232,38 @@ export const closeProfile = (points: readonly number[], radius: number, step: nu
 export const openProfile = (points: readonly number[], radius: number, step: number) =>
   morph(morph(points, radius, step, -1), radius, step, 1);
 
-/** Closing by the fillet, then opening by the round: the matter's own shape. A depth never runs backwards. */
+/**
+ * Closing by the fillet, then opening by the round: the matter's own shape. A
+ * depth never runs backwards. MATTER-02: with `keepRaw`, never below the
+ * sampled side either (the opening may only shave sampling error off a piece
+ * that is already round at the round's radius).
+ */
 export function regularize(
   points: readonly number[],
-  { fillet, round, step }: { fillet: number; round: number; step: number },
+  {
+    fillet,
+    round,
+    step,
+    keepRaw = false,
+  }: { fillet: number; round: number; step: number; keepRaw?: boolean },
 ): number[] {
-  return openProfile(closeProfile(points, fillet, step), round, step).map((value) =>
-    Math.max(0, value),
+  return openProfile(closeProfile(points, fillet, step), round, step).map((value, index) =>
+    Math.max(0, keepRaw ? Math.max(value, points[index] as number) : value),
   );
 }
 
 export function sideProfile(
-  contributors: readonly MatterContributor[],
+  contributors: readonly MatterPiece[],
   span: { u0: number; u1: number },
   settings: MatterSettings,
 ): SideProfile {
-  const sampled = sampleSide(contributors, span, settings.margin);
+  const sampled = sampleSide(
+    contributors,
+    span,
+    settings.margin,
+    MATTER_STEP,
+    settings.bezel ?? settings.margin,
+  );
   return { ...sampled, points: regularize(sampled.points, { ...settings, step: sampled.step }) };
 }
 
@@ -180,8 +319,8 @@ export interface MatterFrame {
   /** Corner radius of the hole. */
   radius: number;
   settings: MatterSettings;
-  /** Chrome per side; a surface deepening a side (an envelope) is one more contributor. */
-  contributors: Record<MatterSide, readonly MatterContributor[]>;
+  /** Chrome per side; a surface deepening a side (an envelope) is one more contributor; a card (MATTER-02) is one more piece. */
+  contributors: Record<MatterSide, readonly MatterPiece[]>;
 }
 
 export interface MatterShape {
@@ -556,8 +695,9 @@ export function selfIntersections(polygon: readonly Vec2[], limit = 1, cell = 8)
  * Check a solved matter against its frame. Laws, per side:
  * - NON_FINITE_OR_NEGATIVE: a depth is a finite, non-negative number;
  * - UNSTABLE: regularizing again with the same radii moves no sample by a step;
- * - MISSED_CHROME: away from its rounded ends, a contributor keeps margin + edge;
- * - PHANTOM_MATTER: farther than the fillet from every contributor, the side is the bare margin;
+ * - MISSED_CHROME: away from its rounded ends, a contributor keeps margin + edge (MATTER-02: a
+ *   card, a rounded box or a side that keeps its raw samples, its own depth at every sample);
+ * - PHANTOM_MATTER: farther than the fillet from every contributor, the side is the bare bezel;
  * and for the whole: the hole lies on its field, does not cross itself, and holds the given content.
  */
 export function checkMatter(
@@ -577,7 +717,12 @@ export function checkMatter(
         detail: "a depth is not a finite non-negative number",
       });
 
-    const again = regularize(points, { fillet, round, step });
+    const again = regularize(points, {
+      fillet,
+      round,
+      step,
+      keepRaw: frame.settings.keepRaw === true,
+    });
     const moved = points.reduce(
       (worst, value, index) => Math.max(worst, Math.abs(value - (again[index] as number))),
       0,
@@ -591,7 +736,36 @@ export function checkMatter(
 
     const contributors = frame.contributors[side];
     const corner = Math.round(round / step);
+    const keepRaw = frame.settings.keepRaw === true;
     for (const contributor of contributors) {
+      // MATTER-02: a card, a rounded box, or any piece of a side that keeps its
+      // raw samples is held to its own depth at every sample (its rounded ends
+      // too when the side keeps them), within a step and its own slope there
+      if (isCard(contributor) || contributor.round || keepRaw) {
+        const [lo, hi] = pieceSpan(contributor, margin);
+        const skip = keepRaw ? 0 : corner;
+        const from = Math.max(0, Math.ceil((lo - u0) / step) + skip);
+        const to = Math.min(points.length - 1, Math.floor((hi - u0) / step) - skip);
+        for (let index = from; index <= to; index += 1) {
+          const u = u0 + index * step;
+          const need = pieceDepth(contributor, margin, u);
+          if (!Number.isFinite(need)) continue;
+          const around = [u - step, u + step].map((x) => pieceDepth(contributor, margin, x));
+          const slope = Math.max(
+            0,
+            ...around.filter(Number.isFinite).map((x) => Math.abs(x - need)),
+          );
+          if ((points[index] as number) < need - step - slope) {
+            violations.push({
+              law: "MISSED_CHROME",
+              side,
+              detail: `at u=${u.toFixed(1)}: ${(points[index] as number).toFixed(2)} < ${need.toFixed(2)}`,
+            });
+            break;
+          }
+        }
+        continue;
+      }
       const from = Math.ceil((contributor.u0 - u0) / step) + corner;
       const to = Math.floor((contributor.u1 - u0) / step) - corner;
       const floor = margin + Math.max(0, contributor.edge) - step;
@@ -613,14 +787,16 @@ export function checkMatter(
     }
 
     const reach = fillet + 2 * step;
+    const bezel = frame.settings.bezel ?? margin;
+    const spans = contributors.map((c) => pieceSpan(c, margin));
     for (let index = 0; index < points.length; index += 1) {
       const u = u0 + index * step;
-      const far = contributors.every((c) => u < c.u0 - reach || u > c.u1 + reach);
-      if (far && Math.abs((points[index] as number) - margin) > 1e-6) {
+      const far = spans.every(([lo, hi]) => u < lo - reach || u > hi + reach);
+      if (far && Math.abs((points[index] as number) - bezel) > 1e-6) {
         violations.push({
           law: "PHANTOM_MATTER",
           side,
-          detail: `at u=${u.toFixed(1)}: ${(points[index] as number).toFixed(2)} where only the margin ${margin} belongs`,
+          detail: `at u=${u.toFixed(1)}: ${(points[index] as number).toFixed(2)} where only the bezel ${bezel} belongs`,
         });
         break;
       }
