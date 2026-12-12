@@ -1,0 +1,688 @@
+import type { Vec2 } from "../algebra/types";
+import type { Aabb } from "../spatial/environment";
+
+/**
+ * The matter: a frame whose inner edge is cut by what touches it.
+ *
+ * Each side of the frame is one dimension: how deep the material runs at each
+ * point of that edge. A side is sampled from the boxes that rest against it
+ * (its contributors), then regularized by morphology: closed by the fillet,
+ * so valleys narrower than the fillet's disk fill in, then opened by the round,
+ * so peaks narrower than the round's disk lose their corners. The hole is the
+ * free space the four profiles leave; content lives in it.
+ *
+ * Donor: the gnu6.live shell prototype (`public/gnu6/shell/matter/`), receipt in
+ * `docs/provenance/donor-gnu6-live-shell-matter-cf2bc73.md`. The donor's
+ * regularity gate re-regularized with zero radii, which is the identity; here the
+ * gate re-applies the same radii.
+ */
+
+export const MATTER_STEP = 1.5;
+const PROBES = [-0.5, -0.25, 0, 0.25, 0.5] as const;
+
+export type MatterSide = "top" | "right" | "bottom" | "left";
+export const MATTER_SIDES: readonly MatterSide[] = ["top", "right", "bottom", "left"];
+
+/** Chrome resting against a side: it spans [u0, u1] along the side and reaches `edge` into the frame. */
+export interface MatterContributor {
+  u0: number;
+  u1: number;
+  edge: number;
+}
+
+export interface MatterSettings {
+  /** Free bezel, and the distance kept between chrome and the hole. */
+  margin: number;
+  /** Radius of the closing disk: valleys narrower than it fill in. */
+  fillet: number;
+  /** Radius of the opening disk: the matter's convex corners. */
+  round: number;
+}
+
+export interface SideProfile {
+  u0: number;
+  u1: number;
+  step: number;
+  points: number[];
+}
+
+const depthAt = (contributors: readonly MatterContributor[], u: number, margin: number) => {
+  let depth = margin;
+  for (const contributor of contributors) {
+    if (u < contributor.u0 || u > contributor.u1) continue;
+    const value = margin + Math.max(0, contributor.edge);
+    if (value > depth) depth = value;
+  }
+  return depth;
+};
+
+/**
+ * Sample one side. Five probes per cell keep the sampled profile at or outside
+ * the true one: a contributor's end between two samples is never missed.
+ */
+export function sampleSide(
+  contributors: readonly MatterContributor[],
+  span: { u0: number; u1: number },
+  margin: number,
+  step = MATTER_STEP,
+): SideProfile {
+  const { u0, u1 } = span;
+  const length = u1 - u0;
+  if (!(length > 0)) throw new RangeError("a side needs a positive span");
+  const cells = Math.max(1, Math.ceil(length / step));
+  const points = new Array<number>(cells + 1);
+  for (let index = 0; index <= cells; index += 1) {
+    const u = u0 + (length * index) / cells;
+    let depth = 0;
+    for (const probe of PROBES) depth = Math.max(depth, depthAt(contributors, u + probe, margin));
+    points[index] = depth;
+  }
+  return { u0, u1, step: length / cells, points };
+}
+
+// A disk of radius r, restricted to one dimension, lifts a profile by the chord
+// sqrt(r² - d²) at distance d. Dilating then eroding by it closes every valley
+// narrower than the disk; eroding then dilating opens every peak narrower.
+function morph(points: readonly number[], radius: number, step: number, sign: 1 | -1): number[] {
+  const reach = Math.round(radius / step);
+  if (reach < 1) return points.slice();
+  const last = points.length - 1;
+  return points.map((_, index) => {
+    let best = sign > 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+    for (
+      let other = Math.max(0, index - reach);
+      other <= Math.min(last, index + reach);
+      other += 1
+    ) {
+      const distance = (other - index) * step;
+      const lift = Math.sqrt(Math.max(0, radius * radius - distance * distance));
+      const value = (points[other] as number) + sign * lift;
+      best = sign > 0 ? Math.max(best, value) : Math.min(best, value);
+    }
+    return best;
+  });
+}
+
+export const closeProfile = (points: readonly number[], radius: number, step: number) =>
+  morph(morph(points, radius, step, 1), radius, step, -1);
+
+export const openProfile = (points: readonly number[], radius: number, step: number) =>
+  morph(morph(points, radius, step, -1), radius, step, 1);
+
+/** Closing by the fillet, then opening by the round: the matter's own shape. A depth never runs backwards. */
+export function regularize(
+  points: readonly number[],
+  { fillet, round, step }: { fillet: number; round: number; step: number },
+): number[] {
+  return openProfile(closeProfile(points, fillet, step), round, step).map((value) =>
+    Math.max(0, value),
+  );
+}
+
+export function sideProfile(
+  contributors: readonly MatterContributor[],
+  span: { u0: number; u1: number },
+  settings: MatterSettings,
+): SideProfile {
+  const sampled = sampleSide(contributors, span, settings.margin);
+  return { ...sampled, points: regularize(sampled.points, { ...settings, step: sampled.step }) };
+}
+
+/** Depth of a profile at u, linear between samples, clamped at the ends. */
+export function depthAlong(profile: SideProfile | undefined, u: number): number {
+  if (!profile || profile.points.length === 0) return 0;
+  const last = profile.points.length - 1;
+  const index = (u - profile.u0) / profile.step;
+  const low = Math.max(0, Math.min(last, Math.floor(index)));
+  const high = Math.min(last, low + 1);
+  const t = Math.max(0, Math.min(1, index - low));
+  return (profile.points[low] as number) * (1 - t) + (profile.points[high] as number) * t;
+}
+
+/**
+ * Which boxes hold which side. A box flush with two sides belongs to the one it
+ * is thinnest against; a box touching no side is content, not chrome.
+ */
+export function assignContributors(
+  width: number,
+  height: number,
+  boxes: readonly Aabb[],
+  tolerance = 1,
+): Record<MatterSide, MatterContributor[]> {
+  const bySide: Record<MatterSide, MatterContributor[]> = {
+    top: [],
+    right: [],
+    bottom: [],
+    left: [],
+  };
+  for (const box of boxes) {
+    const candidates: [MatterSide, number][] = [];
+    if (box.minY <= tolerance) candidates.push(["top", box.maxY]);
+    if (box.maxY >= height - tolerance) candidates.push(["bottom", height - box.minY]);
+    if (box.minX <= tolerance) candidates.push(["left", box.maxX]);
+    if (box.maxX >= width - tolerance) candidates.push(["right", width - box.minX]);
+    if (candidates.length === 0) continue;
+    candidates.sort((a, b) => a[1] - b[1]);
+    const [side, edge] = candidates[0] as [MatterSide, number];
+    const horizontal = side === "top" || side === "bottom";
+    bySide[side].push({
+      u0: horizontal ? box.minX : box.minY,
+      u1: horizontal ? box.maxX : box.maxY,
+      edge,
+    });
+  }
+  return bySide;
+}
+
+export interface MatterFrame {
+  width: number;
+  height: number;
+  /** Corner radius of the hole. */
+  radius: number;
+  settings: MatterSettings;
+  /** Chrome per side; a surface deepening a side (an envelope) is one more contributor. */
+  contributors: Record<MatterSide, readonly MatterContributor[]>;
+}
+
+export interface MatterShape {
+  sides: Record<MatterSide, SideProfile>;
+  /** The hole, a closed polygon, counter-clockwise on screen (y down). */
+  hole: Vec2[];
+}
+
+const spanOf = (side: MatterSide, width: number, height: number) =>
+  side === "top" || side === "bottom" ? width : height;
+
+export function solveSides(frame: MatterFrame): Record<MatterSide, SideProfile> {
+  const sides = {} as Record<MatterSide, SideProfile>;
+  for (const side of MATTER_SIDES)
+    sides[side] = sideProfile(
+      frame.contributors[side],
+      { u0: 0, u1: spanOf(side, frame.width, frame.height) },
+      frame.settings,
+    );
+  return sides;
+}
+
+/**
+ * The hole, as a field: negative inside, positive in the matter, zero on the edge.
+ *
+ * Each side says how far its matter reaches at this point along it; the two
+ * sides that reach farthest meet in a rounded intersection of radius `radius`,
+ * so the frame's corners, and every place where two sides' chrome meet, are
+ * round by the same law. This is the shape of record: a polygon is one
+ * projection of it, a fragment shader evaluating it per pixel is another.
+ */
+export function holeField(
+  sides: Record<MatterSide, SideProfile>,
+  width: number,
+  height: number,
+  radius: number,
+  x: number,
+  y: number,
+): number {
+  return combineSides(
+    depthAlong(sides.top, x) - y,
+    y - (height - depthAlong(sides.bottom, x)),
+    depthAlong(sides.left, y) - x,
+    x - (width - depthAlong(sides.right, y)),
+    radius,
+  );
+}
+
+/** The rounded intersection of the two sides reaching farthest; each argument is positive in its matter. */
+export function combineSides(
+  top: number,
+  bottom: number,
+  left: number,
+  right: number,
+  radius: number,
+): number {
+  let a = top;
+  let b = bottom;
+  if (b > a) {
+    a = bottom;
+    b = top;
+  }
+  if (left > a) {
+    b = a;
+    a = left;
+  } else if (left > b) b = left;
+  if (right > a) {
+    b = a;
+    a = right;
+  } else if (right > b) b = right;
+  const r = radius > 0 ? radius : 0;
+  const qa = a + r;
+  const qb = b + r;
+  const pa = qa > 0 ? qa : 0;
+  const pb = qb > 0 ? qb : 0;
+  return Math.sqrt(pa * pa + pb * pb) + Math.min(qa, 0) - r;
+}
+
+/**
+ * Trace the zero set of the hole's field on a grid of `step`, by marching
+ * squares, into closed loops (counter-clockwise on screen, y down). Nodes deeper inside than
+ * every side's matter are known to be inside and are not evaluated.
+ */
+export function traceHole(
+  sides: Record<MatterSide, SideProfile>,
+  width: number,
+  height: number,
+  radius: number,
+  step = MATTER_STEP,
+): Vec2[][] {
+  const nx = Math.max(1, Math.ceil(width / step));
+  const ny = Math.max(1, Math.ceil(height / step));
+  const sx = width / nx;
+  const sy = height / ny;
+  const deep = (side: MatterSide) =>
+    Math.max(0, ...sides[side].points) + radius + 2 * Math.max(sx, sy);
+  const band = {
+    top: deep("top"),
+    bottom: deep("bottom"),
+    left: deep("left"),
+    right: deep("right"),
+  };
+  const dTop = new Float64Array(nx + 1);
+  const dBottom = new Float64Array(nx + 1);
+  for (let i = 0; i <= nx; i += 1) {
+    dTop[i] = depthAlong(sides.top, i * sx);
+    dBottom[i] = height - depthAlong(sides.bottom, i * sx);
+  }
+  const dLeft = new Float64Array(ny + 1);
+  const dRight = new Float64Array(ny + 1);
+  for (let j = 0; j <= ny; j += 1) {
+    dLeft[j] = depthAlong(sides.left, j * sy);
+    dRight[j] = width - depthAlong(sides.right, j * sy);
+  }
+  const field = new Float64Array((nx + 1) * (ny + 1));
+  for (let j = 0; j <= ny; j += 1) {
+    const y = j * sy;
+    const rowNear = y < band.top || y > height - band.bottom;
+    const left = dLeft[j] as number;
+    const right = dRight[j] as number;
+    for (let i = 0; i <= nx; i += 1) {
+      const x = i * sx;
+      const index = j * (nx + 1) + i;
+      if (!rowNear && x >= band.left && x <= width - band.right) {
+        field[index] = -1;
+        continue;
+      }
+      const value = combineSides(
+        (dTop[i] as number) - y,
+        y - (dBottom[i] as number),
+        left - x,
+        x - right,
+        radius,
+      );
+      // the frame's own border is matter: the field is closed there
+      field[index] = i === 0 || j === 0 || i === nx || j === ny ? Math.max(1e-6, value) : value;
+    }
+  }
+  const at = (i: number, j: number) => field[j * (nx + 1) + i] as number;
+  // edge ids: horizontal edge (i,j)-(i+1,j) = 2*(j*(nx+1)+i), vertical (i,j)-(i,j+1) = +1
+  const hEdge = (i: number, j: number) => 2 * (j * (nx + 1) + i);
+  const vEdge = (i: number, j: number) => 2 * (j * (nx + 1) + i) + 1;
+  const point = (edge: number): Vec2 => {
+    const node = Math.floor(edge / 2);
+    const i = node % (nx + 1);
+    const j = Math.floor(node / (nx + 1));
+    const f0 = at(i, j);
+    if (edge % 2 === 1) {
+      const f1 = at(i, j + 1);
+      const t = f0 / (f0 - f1);
+      return { x: i * sx, y: (j + t) * sy };
+    }
+    const f1 = at(i + 1, j);
+    const t = f0 / (f0 - f1);
+    return { x: (i + t) * sx, y: j * sy };
+  };
+  // next[from] = to: every segment keeps the inside on its left, so loops run counter-clockwise on screen
+  const next = new Map<number, number>();
+  // the zero set lives in the band: interior cells are all inside and are skipped
+  const iLeft = Math.min(nx, Math.ceil(band.left / sx) + 1);
+  const iRight = Math.max(0, Math.floor((width - band.right) / sx) - 1);
+  for (let j = 0; j < ny; j += 1) {
+    const rowNear = j * sy < band.top + sy || (j + 1) * sy > height - band.bottom - sy;
+    for (let i = 0; i < nx; i += 1) {
+      if (!rowNear && i === iLeft && iRight > iLeft) i = iRight;
+      const a = at(i, j) < 0 ? 1 : 0; // top-left
+      const b = at(i + 1, j) < 0 ? 1 : 0; // top-right
+      const c = at(i + 1, j + 1) < 0 ? 1 : 0; // bottom-right
+      const d = at(i, j + 1) < 0 ? 1 : 0; // bottom-left
+      const code = a * 8 + b * 4 + c * 2 + d;
+      if (code === 0 || code === 15) continue;
+      const T = hEdge(i, j);
+      const R = vEdge(i + 1, j);
+      const B = hEdge(i, j + 1);
+      const L = vEdge(i, j);
+      const centre = (at(i, j) + at(i + 1, j) + at(i + 1, j + 1) + at(i, j + 1)) / 4 < 0;
+      const link = (from: number, to: number) => next.set(from, to);
+      switch (code) {
+        case 8:
+          link(L, T);
+          break;
+        case 4:
+          link(T, R);
+          break;
+        case 2:
+          link(R, B);
+          break;
+        case 1:
+          link(B, L);
+          break;
+        case 12:
+          link(L, R);
+          break;
+        case 6:
+          link(T, B);
+          break;
+        case 3:
+          link(R, L);
+          break;
+        case 9:
+          link(B, T);
+          break;
+        case 14:
+          link(L, B);
+          break;
+        case 13:
+          link(B, R);
+          break;
+        case 11:
+          link(R, T);
+          break;
+        case 7:
+          link(T, L);
+          break;
+        case 10:
+          if (centre) {
+            link(L, B);
+            link(R, T);
+          } else {
+            link(L, T);
+            link(R, B);
+          }
+          break;
+        case 5:
+          if (centre) {
+            link(T, L);
+            link(B, R);
+          } else {
+            link(T, R);
+            link(B, L);
+          }
+          break;
+      }
+    }
+  }
+  const loops: Vec2[][] = [];
+  const seen = new Set<number>();
+  for (const startEdge of next.keys()) {
+    if (seen.has(startEdge)) continue;
+    const loop: Vec2[] = [];
+    let edge: number | undefined = startEdge;
+    while (edge !== undefined && !seen.has(edge)) {
+      seen.add(edge);
+      loop.push(point(edge));
+      edge = next.get(edge);
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
+const loopArea = (loop: readonly Vec2[]) => {
+  let twice = 0;
+  for (let i = 0; i < loop.length; i += 1) {
+    const p = loop[i] as Vec2;
+    const q = loop[(i + 1) % loop.length] as Vec2;
+    twice += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(twice / 2);
+};
+
+/**
+ * The matter's shape: the four regularized sides, the hole (the largest free
+ * region), and the pockets — free space two chromes enclose near a corner,
+ * unreachable from the hole. Pockets are matter (operator decision 2026-12-11,
+ * QUESTLOG MATTER-01): nothing can be placed there, so content in a pocket
+ * escapes the hole, and a projection draws only the hole.
+ */
+export function solveMatter(frame: MatterFrame): MatterShape & { pockets: Vec2[][] } {
+  const sides = solveSides(frame);
+  const loops = traceHole(sides, frame.width, frame.height, frame.radius)
+    .map((loop) => ({ loop, area: loopArea(loop) }))
+    .sort((p, q) => q.area - p.area)
+    .map(({ loop }) => loop);
+  return { sides, hole: loops[0] ?? [], pockets: loops.slice(1) };
+}
+
+/** Even-odd point in polygon: the hole is not convex, bounds are not enough. */
+export function insidePolygon(polygon: readonly Vec2[], x: number, y: number): boolean {
+  let hit = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i] as Vec2;
+    const b = polygon[j] as Vec2;
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+}
+
+/** Does the hole hold the box, corners and centre, `pad` away? */
+export function holeHolds(hole: readonly Vec2[], box: Aabb, pad = 0): boolean {
+  const probes: [number, number][] = [
+    [box.minX - pad, box.minY - pad],
+    [box.maxX + pad, box.minY - pad],
+    [box.minX - pad, box.maxY + pad],
+    [box.maxX + pad, box.maxY + pad],
+    [(box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2],
+  ];
+  return probes.every(([x, y]) => insidePolygon(hole, x, y));
+}
+
+// ── the oracle ───────────────────────────────────────────────────────────────
+
+export type MatterLaw =
+  | "NON_FINITE_OR_NEGATIVE"
+  | "UNSTABLE"
+  | "MISSED_CHROME"
+  | "PHANTOM_MATTER"
+  | "HOLE_SELF_INTERSECTS"
+  | "HOLE_OFF_FIELD"
+  | "CONTENT_ESCAPES";
+
+export interface MatterViolation {
+  law: MatterLaw;
+  side?: MatterSide;
+  detail: string;
+}
+
+const segmentsCross = (a: Vec2, b: Vec2, c: Vec2, d: Vec2) => {
+  const orient = (p: Vec2, q: Vec2, r: Vec2) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  return o1 * o2 < 0 && o3 * o4 < 0;
+};
+
+/**
+ * Proper crossings only: shared vertices and collinear touching runs are not
+ * crossings. Segments are bucketed on a grid, so only neighbours are compared.
+ */
+export function selfIntersections(polygon: readonly Vec2[], limit = 1, cell = 8): number {
+  const n = polygon.length;
+  if (n < 4) return 0;
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < n; i += 1) {
+    const a = polygon[i] as Vec2;
+    const b = polygon[(i + 1) % n] as Vec2;
+    const x0 = Math.floor(Math.min(a.x, b.x) / cell);
+    const x1 = Math.floor(Math.max(a.x, b.x) / cell);
+    const y0 = Math.floor(Math.min(a.y, b.y) / cell);
+    const y1 = Math.floor(Math.max(a.y, b.y) / cell);
+    for (let gx = x0; gx <= x1; gx += 1)
+      for (let gy = y0; gy <= y1; gy += 1) {
+        const key = `${gx},${gy}`;
+        const list = buckets.get(key);
+        if (list) list.push(i);
+        else buckets.set(key, [i]);
+      }
+  }
+  let found = 0;
+  const tested = new Set<number>();
+  for (const list of buckets.values())
+    for (let p = 0; p < list.length; p += 1)
+      for (let q = p + 1; q < list.length; q += 1) {
+        const i = Math.min(list[p] as number, list[q] as number);
+        const j = Math.max(list[p] as number, list[q] as number);
+        if (j - i < 2 || (i === 0 && j === n - 1)) continue;
+        const pair = i * n + j;
+        if (tested.has(pair)) continue;
+        tested.add(pair);
+        const a = polygon[i] as Vec2;
+        const b = polygon[(i + 1) % n] as Vec2;
+        const c = polygon[j] as Vec2;
+        const d = polygon[(j + 1) % n] as Vec2;
+        if (segmentsCross(a, b, c, d) && ++found >= limit) return found;
+      }
+  return found;
+}
+
+/**
+ * Check a solved matter against its frame. Laws, per side:
+ * - NON_FINITE_OR_NEGATIVE: a depth is a finite, non-negative number;
+ * - UNSTABLE: regularizing again with the same radii moves no sample by a step;
+ * - MISSED_CHROME: away from its rounded ends, a contributor keeps margin + edge;
+ * - PHANTOM_MATTER: farther than the fillet from every contributor, the side is the bare margin;
+ * and for the whole: the hole lies on its field, does not cross itself, and holds the given content.
+ */
+export function checkMatter(
+  frame: MatterFrame,
+  shape: MatterShape,
+  content: readonly Aabb[] = [],
+): MatterViolation[] {
+  const violations: MatterViolation[] = [];
+  const { margin, fillet, round } = frame.settings;
+  for (const side of MATTER_SIDES) {
+    const profile = shape.sides[side];
+    const { points, step, u0 } = profile;
+    if (points.some((value) => !Number.isFinite(value) || value < 0))
+      violations.push({
+        law: "NON_FINITE_OR_NEGATIVE",
+        side,
+        detail: "a depth is not a finite non-negative number",
+      });
+
+    const again = regularize(points, { fillet, round, step });
+    const moved = points.reduce(
+      (worst, value, index) => Math.max(worst, Math.abs(value - (again[index] as number))),
+      0,
+    );
+    if (moved >= step)
+      violations.push({
+        law: "UNSTABLE",
+        side,
+        detail: `moved ${moved.toFixed(2)} on a second pass`,
+      });
+
+    const contributors = frame.contributors[side];
+    const corner = Math.round(round / step);
+    for (const contributor of contributors) {
+      const from = Math.ceil((contributor.u0 - u0) / step) + corner;
+      const to = Math.floor((contributor.u1 - u0) / step) - corner;
+      const floor = margin + Math.max(0, contributor.edge) - step;
+      const indices =
+        from <= to
+          ? range(from, to)
+          : [Math.round((contributor.u0 + contributor.u1) / 2 / step - u0 / step)];
+      for (const raw of indices) {
+        const index = Math.max(0, Math.min(points.length - 1, raw));
+        if ((points[index] as number) < floor) {
+          violations.push({
+            law: "MISSED_CHROME",
+            side,
+            detail: `at u=${(u0 + index * step).toFixed(1)}: ${(points[index] as number).toFixed(2)} < ${floor.toFixed(2)}`,
+          });
+          break;
+        }
+      }
+    }
+
+    const reach = fillet + 2 * step;
+    for (let index = 0; index < points.length; index += 1) {
+      const u = u0 + index * step;
+      const far = contributors.every((c) => u < c.u0 - reach || u > c.u1 + reach);
+      if (far && Math.abs((points[index] as number) - margin) > 1e-6) {
+        violations.push({
+          law: "PHANTOM_MATTER",
+          side,
+          detail: `at u=${u.toFixed(1)}: ${(points[index] as number).toFixed(2)} where only the margin ${margin} belongs`,
+        });
+        break;
+      }
+    }
+  }
+
+  // the polygon is a projection of the field: the field changes sign within one
+  // step of every vertex (the field is not a distance — a steep flank jumps across
+  // a cell — so the test is the sign, not the value)
+  const field = (x: number, y: number) =>
+    holeField(shape.sides, frame.width, frame.height, frame.radius, x, y);
+  const reach = MATTER_STEP * 1.01;
+  const off = shape.hole.find((p) => {
+    const values = [
+      field(p.x, p.y),
+      field(p.x - reach, p.y),
+      field(p.x + reach, p.y),
+      field(p.x, p.y - reach),
+      field(p.x, p.y + reach),
+    ];
+    return !(values.some((v) => v <= 1e-9) && values.some((v) => v >= -1e-9));
+  });
+  if (off)
+    violations.push({
+      law: "HOLE_OFF_FIELD",
+      detail: `vertex ${off.x.toFixed(1)},${off.y.toFixed(1)} is off the field`,
+    });
+
+  if (selfIntersections(shape.hole) > 0)
+    violations.push({ law: "HOLE_SELF_INTERSECTS", detail: "the hole crosses itself" });
+
+  for (const box of content)
+    if (!holeHolds(shape.hole, box))
+      violations.push({
+        law: "CONTENT_ESCAPES",
+        detail: `box ${box.minX},${box.minY}–${box.maxX},${box.maxY} leaves the hole`,
+      });
+
+  return violations;
+}
+
+function range(from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let index = from; index <= to; index += 1) out.push(index);
+  return out;
+}
+
+/**
+ * Where content may sit: a rectangle inside the hole, `pad` away from every
+ * side's deepest point. Where two sides meet, the hole's corner is round, so the
+ * rectangle also steps back by the part of the radius a square corner would cut:
+ * r·(1 − 1/√2). The traced polygon is within one step of the field (a sharp
+ * corner is cut across one cell), so the rectangle steps back by one more step.
+ */
+export function contentInsets(
+  shape: MatterShape,
+  radius: number,
+  pad = 0,
+): Record<MatterSide, number> {
+  const corner = Math.max(0, radius) * (1 - Math.SQRT1_2);
+  const out = {} as Record<MatterSide, number>;
+  for (const side of MATTER_SIDES)
+    out[side] = Math.max(0, ...shape.sides[side].points) + pad + corner + MATTER_STEP;
+  return out;
+}
