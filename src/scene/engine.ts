@@ -1,5 +1,6 @@
 import { assertSceneLaws } from "../algebra/laws";
-import { integrateScalar, zeroVelocity } from "../dynamics/math";
+import { zeroVelocity } from "../dynamics/math";
+import { springStep } from "../dynamics/spring-analytic";
 import type {
   EntityId,
   Pose2,
@@ -292,51 +293,18 @@ function cloneShape(shape: Shape2): Shape2 {
 function integrateEntity(entity: SceneEntity, target: PoseTarget, dt: number): SceneEntity {
   const law = target.spring;
 
-  const x = integrateScalar(
-    entity.pose.position.x,
-    entity.velocity.linear.x,
-    target.pose.position.x,
-    dt,
-    law.stiffness,
-    law.damping,
-    law.mass,
-  );
-  const y = integrateScalar(
-    entity.pose.position.y,
-    entity.velocity.linear.y,
-    target.pose.position.y,
-    dt,
-    law.stiffness,
-    law.damping,
-    law.mass,
-  );
-  const rotation = integrateScalar(
-    entity.pose.rotation,
-    entity.velocity.angular,
-    target.pose.rotation,
-    dt,
-    law.stiffness,
-    law.damping,
-    law.mass,
-  );
-  const scaleX = integrateScalar(
-    entity.pose.scale.x,
-    entity.velocity.scale.x,
-    target.pose.scale.x,
-    dt,
-    law.stiffness,
-    law.damping,
-    law.mass,
-  );
-  const scaleY = integrateScalar(
-    entity.pose.scale.y,
-    entity.velocity.scale.y,
-    target.pose.scale.y,
-    dt,
-    law.stiffness,
-    law.damping,
-    law.mass,
-  );
+  // The analytic propagator, not a numerical step: the same law advances a
+  // target for any dt, and two half steps are one whole step (the semigroup),
+  // so a slow frame never diverges and a fast one never drifts. Euler was
+  // unstable for a stiff spring at a long frame (ω²·dt² > 2).
+  const at = (position: number, velocity: number, aim: number) =>
+    springStep(law, { position, velocity }, aim, dt);
+
+  const x = at(entity.pose.position.x, entity.velocity.linear.x, target.pose.position.x);
+  const y = at(entity.pose.position.y, entity.velocity.linear.y, target.pose.position.y);
+  const rotation = at(entity.pose.rotation, entity.velocity.angular, target.pose.rotation);
+  const scaleX = at(entity.pose.scale.x, entity.velocity.scale.x, target.pose.scale.x);
+  const scaleY = at(entity.pose.scale.y, entity.velocity.scale.y, target.pose.scale.y);
 
   const pose: Pose2 = {
     position: { x: x.position, y: y.position },
