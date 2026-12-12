@@ -91,7 +91,14 @@ const signedArea = (polygon: readonly { x: number; y: number }[]) => {
 };
 
 describe("topology · matter laws", () => {
-  it("300 admissible frames: every law holds, the hole holds the promised content, and pockets stay out of it", () => {
+  // 300 frames is the point of this test, and it costs 4–6 s depending on the
+  // machine's load: on a busy runner it crossed vitest's 5 s default and turned
+  // the pipeline red without a law ever failing. The timeout is therefore
+  // explicit — the frames stay, the gate stops lying.
+  it(
+    "300 admissible frames: every law holds, the hole holds the promised content, and pockets stay out of it",
+    { timeout: 20_000 },
+    () => {
     const rnd = generator(7);
     let held = 0;
     for (let n = 0; n < 300; n += 1) {
