@@ -20,8 +20,7 @@
     "test:performance:core": "vitest run --config vitest.performance.config.ts",
     "test:performance:browser": "node benchmarks/mq14-browser.mjs",
     "test:performance": "npm run test:performance:core && npm run test:performance:browser",
-    "build:lib": "vite build --config vite.lib.config.ts",
-    "prepare": "npm run build:lib"
+    "build:lib": "vite build --config vite.lib.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
@@ -35,14 +34,5 @@
   "dependencies": {
     "pixi.js": "8.22.0"
   },
-  "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "default": "./dist/in-gnu6.js"
-    }
-  },
-  "files": [
-    "dist",
-    "src"
-  ]
+  "main": "./src/index.ts"
 }
