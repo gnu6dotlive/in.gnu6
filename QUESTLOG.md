@@ -1822,5 +1822,10 @@ conformité en Rust.
 Limite constatée : un col plus étroit que 2·arrondi est la limite connue de MATTER-01
 (`MISSED_CHROME`), pas un défaut de l'extrusion ; le test l'écarte explicitement.
 
-Suivant : rejouer le ressort et l'extrusion côté blob.in (jeu de conformité v2) ; brancher
-gnu6-live et decklabv3 sur ce module.
+Jeu de conformité : `tests/fixtures/extrusion-conformance.v1.json` (SHA-256
+`dde261b8d39cd61ea9929cd00fef23a18e9547c69e83f3ccd2d59b4a9a415d03`), construit par
+`tests/fixtures/extrusion-conformance.ts` : 5 ressorts (sous-, critique, sur-amorti, re-visés en
+cours de route) et 15 extrusions (3 styles × 5 ressorts ; fermées à l'image 10, rouvertes à
+l'image 18), image par image. Tolérance inter-langage 1e-6.
+
+Suivant : rejouer ce jeu côté blob.in ; brancher gnu6-live et decklabv3 sur ce module.
