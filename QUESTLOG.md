@@ -1780,11 +1780,13 @@ Décision de l'opérateur (2026-12-11, après le premier passage) : **les poches
 Rien ne s'y pose ; un contenu placé dans une poche sort du trou (`CONTENT_ESCAPES`, test à l'appui),
 et une projection ne dessine que le trou.
 
-Question ouverte (à l'opérateur) :
-- la relicence de blob.in : le moteur ne survit que dans `gnosis.OS/engine/blob.in` (v0.14.0,
-  GPL-3.0-or-later, dernière modification 2026-09-01) ; son dépôt déclaré
-  `github.com/gnu-in-labs/blob.in` répond 404. Relicencier suppose que l'opérateur détient tous les
-  droits — HYPOTHÈSE non vérifiée ici.
+Relicence de blob.in — close (attestation de l'opérateur, 2026-12-11) : blob.in est une
+implémentation indépendante, la sienne ; d'autres moteurs n'ont servi que de points de comparaison
+parmi plusieurs (une étude topologique), sans reprise de code. L'opérateur détient tous les droits
+et relicencie le moteur en MIT. Classe : ATTESTÉ PAR L'OPÉRATEUR, non vérifié par [in.gnu6].
+État des sources : le moteur ne survit que dans `gnosis.OS/engine/blob.in` (v0.14.0, en-têtes
+encore GPL-3.0-or-later, arbre historique) ; son dépôt déclaré `github.com/gnu-in-labs/blob.in`
+répond 404. La relicence s'écrit dans le futur foyer du moteur, pas dans l'arbre historique.
 
 Suivant : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
 l'extrusion (donneur : decklabv3 `src/render/extrude.js`) ; côté blob.in, rejouer le jeu de
