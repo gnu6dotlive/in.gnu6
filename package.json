@@ -19,7 +19,8 @@
     "test:browser": "playwright test",
     "test:performance:core": "vitest run --config vitest.performance.config.ts",
     "test:performance:browser": "node benchmarks/mq14-browser.mjs",
-    "test:performance": "npm run test:performance:core && npm run test:performance:browser"
+    "test:performance": "npm run test:performance:core && npm run test:performance:browser",
+    "build:lib": "vite build --config vite.lib.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
