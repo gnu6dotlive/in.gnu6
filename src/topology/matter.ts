@@ -163,15 +163,21 @@ export function pieceDepth(piece: MatterPiece, margin: number, u: number): numbe
   return piece.round ? boxDepth(piece.u0, piece.u1, top, piece.round, u) : top;
 }
 
-const depthAt = (
-  contributors: readonly MatterPiece[],
-  u: number,
-  margin: number,
-  bezel = margin,
-) => {
+// A piece with its span along the side, computed once per side: a probe outside
+// the span (a hair's slack for the card's edge tolerance) skips the piece, which
+// would give −∞ there anyway. Same depths, a fraction of the work.
+interface SpannedPiece {
+  piece: MatterPiece;
+  lo: number;
+  hi: number;
+}
+const SPAN_SLACK = 1e-6;
+
+const depthAt = (pieces: readonly SpannedPiece[], u: number, margin: number, bezel = margin) => {
   let depth = bezel;
-  for (const contributor of contributors) {
-    const value = pieceDepth(contributor, margin, u);
+  for (const { piece, lo, hi } of pieces) {
+    if (u < lo || u > hi) continue;
+    const value = pieceDepth(piece, margin, u);
     if (value > depth) depth = value;
   }
   return depth;
@@ -192,12 +198,16 @@ export function sampleSide(
   const length = u1 - u0;
   if (!(length > 0)) throw new RangeError("a side needs a positive span");
   const cells = Math.max(1, Math.ceil(length / step));
+  const pieces = contributors.map((piece): SpannedPiece => {
+    const [lo, hi] = pieceSpan(piece, margin);
+    return { piece, lo: lo - SPAN_SLACK, hi: hi + SPAN_SLACK };
+  });
   const points = new Array<number>(cells + 1);
   for (let index = 0; index <= cells; index += 1) {
     const u = u0 + (length * index) / cells;
     let depth = 0;
     for (const probe of PROBES)
-      depth = Math.max(depth, depthAt(contributors, u + probe, margin, bezel));
+      depth = Math.max(depth, depthAt(pieces, u + probe, margin, bezel));
     points[index] = depth;
   }
   return { u0, u1, step: length / cells, points };
