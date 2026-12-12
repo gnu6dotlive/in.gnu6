@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asEntityId } from "../../src/algebra/laws";
 import { zeroVelocity } from "../../src/dynamics/math";
 import { FixedStepClock } from "../../src/dynamics/clock";
+import type { SceneEntity } from "../../src/algebra/types";
 import { SceneEngine } from "../../src/scene/engine";
 
 function createMovingScene(): { engine: SceneEngine; id: ReturnType<typeof asEntityId> } {
@@ -139,8 +140,8 @@ describe("MQ-03 deterministic scene time", () => {
       half.engine.step(1 / 120);
       whole.engine.step(1 / 60);
     }
-    const a = half.engine.snapshot().entities.get(half.id) as { pose: unknown; velocity: unknown };
-    const b = whole.engine.snapshot().entities.get(whole.id) as { pose: unknown; velocity: unknown };
+    const a = half.engine.snapshot().entities.get(half.id) as SceneEntity;
+    const b = whole.engine.snapshot().entities.get(whole.id) as SceneEntity;
     expect(a.pose.position.x).toBeCloseTo(b.pose.position.x, 6);
     expect(a.pose.rotation).toBeCloseTo(b.pose.rotation, 6);
     expect(a.pose.scale.x).toBeCloseTo(b.pose.scale.x, 6);

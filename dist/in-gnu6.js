@@ -1286,6 +1286,8 @@ var matter_exports = /* @__PURE__ */ __exportAll({
 	MATTER_SIDES: () => MATTER_SIDES,
 	MATTER_STEP: () => MATTER_STEP,
 	assignContributors: () => assignContributors,
+	cardSpan: () => cardSpan,
+	cardTop: () => cardTop,
 	checkMatter: () => checkMatter,
 	closeProfile: () => closeProfile,
 	combineSides: () => combineSides,
@@ -1295,6 +1297,8 @@ var matter_exports = /* @__PURE__ */ __exportAll({
 	holeHolds: () => holeHolds,
 	insidePolygon: () => insidePolygon,
 	openProfile: () => openProfile,
+	pieceDepth: () => pieceDepth,
+	pieceSpan: () => pieceSpan,
 	regularize: () => regularize,
 	sampleSide: () => sampleSide,
 	selfIntersections: () => selfIntersections,
@@ -1333,11 +1337,89 @@ var MATTER_SIDES = [
 	"bottom",
 	"left"
 ];
-var depthAt = (contributors, u, margin) => {
-	let depth = margin;
-	for (const contributor of contributors) {
-		if (u < contributor.u0 || u > contributor.u1) continue;
-		const value = margin + Math.max(0, contributor.edge);
+var isCard = (piece) => piece.kind === "card";
+/** A rounded box's depth at u: `top` flat, its far corners rounded by `round`. */
+function boxDepth(u0, u1, top, round, u) {
+	const inside = Math.min(u - u0, u1 - u);
+	if (inside < 0) return Number.NEGATIVE_INFINITY;
+	const r = Math.max(0, Math.min(round, (u1 - u0) / 2, top));
+	if (inside >= r) return top;
+	return top - r + Math.sqrt(r * r - (r - inside) ** 2);
+}
+function cardGeometry(card, inflate) {
+	const r = Math.min(card.r, card.a, card.b);
+	const reach = r + inflate;
+	const ia = card.a - r;
+	const ib = card.b - r;
+	const c = Math.cos(card.th);
+	const s = Math.sin(card.th);
+	const at = (x, y) => [card.u + x * c - y * s, card.v + x * s + y * c];
+	return {
+		reach,
+		corners: [
+			at(-ia, -ib),
+			at(ia, -ib),
+			at(ia, ib),
+			at(-ia, ib)
+		]
+	};
+}
+/** The span [lo, hi] a card inflated by `inflate` covers along its side. */
+function cardSpan(card, inflate) {
+	const { reach, corners } = cardGeometry(card, inflate);
+	const us = corners.map((p) => p[0]);
+	return [Math.min(...us) - reach, Math.max(...us) + reach];
+}
+/**
+* The top of a card inflated by `inflate` over u (the Minkowski sum of its inner
+* rectangle and a disk of radius r + inflate), or −∞ where u misses it.
+*/
+function cardTop(card, inflate, u) {
+	const { reach, corners } = cardGeometry(card, inflate);
+	let top = Number.NEGATIVE_INFINITY;
+	for (const [cx, cy] of corners) {
+		const d = u - cx;
+		if (Math.abs(d) <= reach) top = Math.max(top, cy + Math.sqrt(reach * reach - d * d));
+	}
+	for (let i = 0; i < 4; i += 1) {
+		const [px, py] = corners[i];
+		const [qx, qy] = corners[(i + 1) % 4];
+		let nx = qy - py;
+		let ny = -(qx - px);
+		const length = Math.hypot(nx, ny);
+		if (length < 1e-9) continue;
+		nx /= length;
+		ny /= length;
+		if (nx * ((px + qx) / 2 - card.u) + ny * ((py + qy) / 2 - card.v) < 0) {
+			nx = -nx;
+			ny = -ny;
+		}
+		const ax = px + nx * reach;
+		const ay = py + ny * reach;
+		const bx = qx + nx * reach;
+		const by = qy + ny * reach;
+		if (Math.abs(bx - ax) < 1e-9 || u < Math.min(ax, bx) - 1e-9 || u > Math.max(ax, bx) + 1e-9) continue;
+		top = Math.max(top, ay + (by - ay) * (u - ax) / (bx - ax));
+	}
+	return top;
+}
+/** Where a piece rests along its side. */
+function pieceSpan(piece, margin) {
+	return isCard(piece) ? cardSpan(piece, margin) : [piece.u0, piece.u1];
+}
+/** How deep a piece's matter runs at u (margin included), or −∞ where it is not. */
+function pieceDepth(piece, margin, u) {
+	if (isCard(piece)) return cardTop(piece, margin, u);
+	if (u < piece.u0 || u > piece.u1) return Number.NEGATIVE_INFINITY;
+	const top = margin + Math.max(0, piece.edge);
+	return piece.round ? boxDepth(piece.u0, piece.u1, top, piece.round, u) : top;
+}
+var SPAN_SLACK = 1e-6;
+var depthAt = (pieces, u, margin, bezel = margin) => {
+	let depth = bezel;
+	for (const { piece, lo, hi } of pieces) {
+		if (u < lo || u > hi) continue;
+		const value = pieceDepth(piece, margin, u);
 		if (value > depth) depth = value;
 	}
 	return depth;
@@ -1346,16 +1428,24 @@ var depthAt = (contributors, u, margin) => {
 * Sample one side. Five probes per cell keep the sampled profile at or outside
 * the true one: a contributor's end between two samples is never missed.
 */
-function sampleSide(contributors, span, margin, step = MATTER_STEP) {
+function sampleSide(contributors, span, margin, step = MATTER_STEP, bezel = margin) {
 	const { u0, u1 } = span;
 	const length = u1 - u0;
 	if (!(length > 0)) throw new RangeError("a side needs a positive span");
 	const cells = Math.max(1, Math.ceil(length / step));
+	const pieces = contributors.map((piece) => {
+		const [lo, hi] = pieceSpan(piece, margin);
+		return {
+			piece,
+			lo: lo - SPAN_SLACK,
+			hi: hi + SPAN_SLACK
+		};
+	});
 	const points = new Array(cells + 1);
 	for (let index = 0; index <= cells; index += 1) {
 		const u = u0 + length * index / cells;
 		let depth = 0;
-		for (const probe of PROBES) depth = Math.max(depth, depthAt(contributors, u + probe, margin));
+		for (const probe of PROBES) depth = Math.max(depth, depthAt(pieces, u + probe, margin, bezel));
 		points[index] = depth;
 	}
 	return {
@@ -1382,12 +1472,17 @@ function morph(points, radius, step, sign) {
 }
 var closeProfile = (points, radius, step) => morph(morph(points, radius, step, 1), radius, step, -1);
 var openProfile = (points, radius, step) => morph(morph(points, radius, step, -1), radius, step, 1);
-/** Closing by the fillet, then opening by the round: the matter's own shape. A depth never runs backwards. */
-function regularize(points, { fillet, round, step }) {
-	return openProfile(closeProfile(points, fillet, step), round, step).map((value) => Math.max(0, value));
+/**
+* Closing by the fillet, then opening by the round: the matter's own shape. A
+* depth never runs backwards. MATTER-02: with `keepRaw`, never below the
+* sampled side either (the opening may only shave sampling error off a piece
+* that is already round at the round's radius).
+*/
+function regularize(points, { fillet, round, step, keepRaw = false }) {
+	return openProfile(closeProfile(points, fillet, step), round, step).map((value, index) => Math.max(0, keepRaw ? Math.max(value, points[index]) : value));
 }
 function sideProfile(contributors, span, settings) {
-	const sampled = sampleSide(contributors, span, settings.margin);
+	const sampled = sampleSide(contributors, span, settings.margin, MATTER_STEP, settings.bezel ?? settings.margin);
 	return {
 		...sampled,
 		points: regularize(sampled.points, {
@@ -1767,8 +1862,9 @@ function selfIntersections(polygon, limit = 1, cell = 8) {
 * Check a solved matter against its frame. Laws, per side:
 * - NON_FINITE_OR_NEGATIVE: a depth is a finite, non-negative number;
 * - UNSTABLE: regularizing again with the same radii moves no sample by a step;
-* - MISSED_CHROME: away from its rounded ends, a contributor keeps margin + edge;
-* - PHANTOM_MATTER: farther than the fillet from every contributor, the side is the bare margin;
+* - MISSED_CHROME: away from its rounded ends, a contributor keeps margin + edge (MATTER-02: a
+*   card, a rounded box or a side that keeps its raw samples, its own depth at every sample);
+* - PHANTOM_MATTER: farther than the fillet from every contributor, the side is the bare bezel;
 * and for the whole: the hole lies on its field, does not cross itself, and holds the given content.
 */
 function checkMatter(frame, shape, content = []) {
@@ -1784,7 +1880,8 @@ function checkMatter(frame, shape, content = []) {
 		const again = regularize(points, {
 			fillet,
 			round,
-			step
+			step,
+			keepRaw: frame.settings.keepRaw === true
 		});
 		const moved = points.reduce((worst, value, index) => Math.max(worst, Math.abs(value - again[index])), 0);
 		if (moved >= step) violations.push({
@@ -1794,7 +1891,30 @@ function checkMatter(frame, shape, content = []) {
 		});
 		const contributors = frame.contributors[side];
 		const corner = Math.round(round / step);
+		const keepRaw = frame.settings.keepRaw === true;
 		for (const contributor of contributors) {
+			if (isCard(contributor) || contributor.round || keepRaw) {
+				const [lo, hi] = pieceSpan(contributor, margin);
+				const skip = keepRaw ? 0 : corner;
+				const from = Math.max(0, Math.ceil((lo - u0) / step) + skip);
+				const to = Math.min(points.length - 1, Math.floor((hi - u0) / step) - skip);
+				for (let index = from; index <= to; index += 1) {
+					const u = u0 + index * step;
+					const need = pieceDepth(contributor, margin, u);
+					if (!Number.isFinite(need)) continue;
+					const around = [u - step, u + step].map((x) => pieceDepth(contributor, margin, x));
+					const slope = Math.max(0, ...around.filter(Number.isFinite).map((x) => Math.abs(x - need)));
+					if (points[index] < need - step - slope) {
+						violations.push({
+							law: "MISSED_CHROME",
+							side,
+							detail: `at u=${u.toFixed(1)}: ${points[index].toFixed(2)} < ${need.toFixed(2)}`
+						});
+						break;
+					}
+				}
+				continue;
+			}
 			const from = Math.ceil((contributor.u0 - u0) / step) + corner;
 			const to = Math.floor((contributor.u1 - u0) / step) - corner;
 			const floor = margin + Math.max(0, contributor.edge) - step;
@@ -1812,13 +1932,15 @@ function checkMatter(frame, shape, content = []) {
 			}
 		}
 		const reach = fillet + 2 * step;
+		const bezel = frame.settings.bezel ?? margin;
+		const spans = contributors.map((c) => pieceSpan(c, margin));
 		for (let index = 0; index < points.length; index += 1) {
 			const u = u0 + index * step;
-			if (contributors.every((c) => u < c.u0 - reach || u > c.u1 + reach) && Math.abs(points[index] - margin) > 1e-6) {
+			if (spans.every(([lo, hi]) => u < lo - reach || u > hi + reach) && Math.abs(points[index] - bezel) > 1e-6) {
 				violations.push({
 					law: "PHANTOM_MATTER",
 					side,
-					detail: `at u=${u.toFixed(1)}: ${points[index].toFixed(2)} where only the margin ${margin} belongs`
+					detail: `at u=${u.toFixed(1)}: ${points[index].toFixed(2)} where only the bezel ${bezel} belongs`
 				});
 				break;
 			}
