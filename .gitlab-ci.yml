@@ -1,0 +1,19 @@
+# The door before main. `format:check` is left out on purpose: thirteen files of
+# October contracts and evidence are already unformatted on main, outside this
+# work. Lint, types and tests are the gate.
+
+image: node:22-bookworm
+
+stages: [check]
+
+check:
+  stage: check
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm]
+  script:
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - npm run lint
+    - npm run typecheck
+    - npm test

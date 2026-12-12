@@ -19,4 +19,5 @@ Core reminders:
 - Renderer authority must not amplify into semantic authority.
 - RED is valid knowledge.
 - Repository tension-atoi/in.gnu6 is PUBLIC on GitHub as of 2026-10-10 (verified). Review privacy/provenance/licensing; no public API, npm publishing or distribution contract is authorized.
+- Since 2026-12-12 (operator decision), the canonical repository is the private forge `gnu6/in.gnu6` on `operations.lab.local`. Work happens on branches there; `main` takes a change only through a merge request with the forge pipeline green (`.gitlab-ci.yml`: lint, types and tests in `node:22-bookworm`). GitHub `gnu6dotlive/in.gnu6` is the publication mirror of `main` and the protected tags: no work branches and no pull requests there. Prove the gate locally first (`npm run lint && npm run typecheck && npm test`): the forge pipeline is not a test bench.
 - Compress mechanics. Preserve reality.
