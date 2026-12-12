@@ -1801,3 +1801,38 @@ Consommateurs (2026-12-11, observé localement, rien de poussé) :
 Suivant (avant ce passage) : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
 l'extrusion (donneur : decklabv3 `src/render/extrude.js`) ; côté blob.in, rejouer le jeu de
 conformité en Rust.
+
+## EXTRUDE-01 — l'extrusion : une surface qui sort de sa source et y retourne
+
+**État : SOURCE + LOIS PASS (14 tests ; trois mutations manuelles, chacune rouge) / consommateurs non branchés / suite de MATTER-01, décidée par l'opérateur le 2026-12-11.**
+
+- `src/dynamics/spring-analytic.ts` : le ressort amorti par sa solution exacte (propagateur
+  analytique), celui du shell natif (GPUI), réécrit depuis ses équations ; indépendant de la
+  cadence, une nouvelle cible garde position et vitesse. `integrateScalar` reste où il sert.
+- `src/topology/extrusion.ts` : `Extrusion` (col et profondeur, trois styles, fermeture à
+  rebours, disparition seulement une fois revenue entière), `extrusionContributor` (l'extrusion
+  comme contributeur de la matière), `contentClip`.
+- `tests/laws/extrusion-laws.test.ts` : lois GPUI du ressort (tolérance 1e-9) ; lois de
+  l'extrusion, dont « rouverte pendant le retour, elle repart d'où elle est » (le défaut observé
+  dans decklabv3 M2 venait de la vue, qui recréait l'extrusion depuis le pied) et « la matière
+  dessine l'extrusion et son oracle l'accepte, image par image ».
+- Reçu : `docs/provenance/donor-decklab-extrusion-20261211.md` (donneur non committé : identité
+  par octets).
+
+Limite constatée : un col plus étroit que 2·arrondi est la limite connue de MATTER-01
+(`MISSED_CHROME`), pas un défaut de l'extrusion ; le test l'écarte explicitement.
+
+Jeu de conformité : `tests/fixtures/extrusion-conformance.v2.json` (SHA-256
+`8b3c14db7fa200dbe38296aab595f63e8ba049a62eb303889967fd71bb8fbdd4`), construit par
+`tests/fixtures/extrusion-conformance.ts` : 5 ressorts (sous-, critique, sur-amorti, re-visés en
+cours de route) et 24 extrusions — 15 cols (3 styles × 5 ressorts) et 9 enveloppes à cinq clés
+(col au module, corps plus loin, profondeur) — fermées à l'image 10, rouvertes à l'image 18,
+image par image. Tolérance inter-langage 1e-6.
+
+Correction (2026-12-11) : le premier portage avait figé les clés (`a`, `b`, `depth`) et ne
+pouvait pas porter l'enveloppe du shell, qui en a cinq ; le donneur, lui, prenait des clés libres.
+`Extrusion` prend maintenant ses clés (cols par défaut) et gagne `jump` (se tenir à une place sans
+mouvement). La v1 du jeu est remplacée par la v2 : ses 15 traces de col et ses 5 ressorts y sont
+identiques octet pour octet.
+
+Suivant : rejouer ce jeu côté blob.in ; brancher gnu6-live et decklabv3 sur ce module.
