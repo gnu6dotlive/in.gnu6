@@ -1739,3 +1739,50 @@ L'oracle dual-canal matériel (contact et photodiode sur une seule horloge) est 
 ## GPU05-ORACLE-05 — observation sémantique native en direct
 
 **LIVE LOCAL PASS / 40/40 observations corrélées / 20 appuis sur stage / 0 sur cavity-control (calibration RED) / CP03 OPEN.** Le renderer Rust transmet les événements wl_pointer via IPC Unix privé à un processus TypeScript qui réutilise le projecteur de scène in.gnu6. Un run Vulkan 20 s donne 1 497 frames présentées et zéro discard, mais la correspondance graphique du contrôle, la provenance humaine et les photons restent non qualifiés. Rapport : experiments/blobin-next-01/CP02-VULKAN/GPU-05-ORACLE-05-STATUS.md.
+
+## MATTER-01 — la matière : un cadre que ce qui le touche découpe
+
+**État : SOURCE + LOIS PASS (25 tests, une mutation rouge par loi) / jeu de conformité v1 écrit / consommateurs non branchés / opérateur : direction décidée le 2026-12-11.**
+
+Décisions de l'opérateur (2026-12-11) :
+- la matière du prototype de shell gnu6.live devient un moteur dans [in.gnu6] ; le produit garde la
+  Bar, les modules, l'enveloppe comme menu, le Deck et les apps ;
+- premier passage : la matière seule (profils, morphologie, trou, oracle, projection SVG) ;
+  l'extrusion et le tuilage viennent ensuite, le tuilage fusionné avec COMPOSITION-01 ;
+- **blob.in devient le moteur de matière natif** (Rust), relicencié MIT pour être consommable par
+  gnosix, et conforme au jeu de conformité de [in.gnu6]. [in.gnu6] fait foi pour la loi ; blob.in
+  en est une implémentation, pas une autorité.
+
+Fait :
+- `src/topology/matter.ts` : échantillonnage, morphologie, champ du trou (`holeField`,
+  `combineSides`), tracé (`traceHole`), poches, `checkMatter` (lois `NON_FINITE_OR_NEGATIVE`,
+  `UNSTABLE`, `MISSED_CHROME`, `PHANTOM_MATTER`, `HOLE_OFF_FIELD`, `HOLE_SELF_INTERSECTS`,
+  `CONTENT_ESCAPES`), `contentInsets` ;
+- `adapters/matter-svg.ts` : matière (pair-impair) et bord depuis le même polygone ;
+- `tests/laws/matter-laws.test.ts` (18 tests, dont 300 cadres admissibles tirés de façon
+  déterministe et 8 mutations) et `tests/laws/matter-conformance.test.ts` (7 tests) ;
+- `tests/fixtures/matter-conformance.v1.json` (6 cas, écrit par `scripts/matter-conformance.ts`,
+  SHA-256 `5fb79f65605369d9d7e143e0536fbc5dc1e6183dd24d8fd334c5c9195ab0a6ab`) : entrées, profils,
+  champ échantillonné, poches et lois attendues ; tolérance inter-langage 1e-6 ;
+- reçu du donneur : `docs/provenance/donor-gnu6-live-shell-matter-cf2bc73.md` (deux défauts du
+  donneur corrigés : gate de régularité vide, coins qui se croisent).
+
+Observé (Node 26, i7-12700F, une machine, pas un budget qualifié) : `solveMatter` 2,7 ms à 832×556,
+4,4 ms à 1280×800, 10,3 ms à 2560×1440 ; le tracé domine.
+
+Limites connues (ROUGE, conservées comme connaissance) :
+- un chrome plus étroit que 2·arrondi est mangé par l'ouverture (`MISSED_CHROME`) ; un test le
+  constate, le solveur ne le cache pas ;
+- le polygone approche le champ à un pas près (un coin vif est coupé en travers d'une cellule) ;
+  `contentInsets` recule d'un pas pour tenir sa promesse.
+
+Questions ouvertes (à l'opérateur) :
+- les poches : matière (la projection SVG les remplit aujourd'hui) ou espace (contenu possible) ?
+- la relicence de blob.in : le moteur ne survit que dans `gnosis.OS/engine/blob.in` (v0.14.0,
+  GPL-3.0-or-later, dernière modification 2026-09-01) ; son dépôt déclaré
+  `github.com/gnu-in-labs/blob.in` répond 404. Relicencier suppose que l'opérateur détient tous les
+  droits — HYPOTHÈSE non vérifiée ici.
+
+Suivant : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
+l'extrusion (donneur : decklabv3 `src/render/extrude.js`) ; côté blob.in, rejouer le jeu de
+conformité en Rust.
