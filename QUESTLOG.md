@@ -1788,6 +1788,16 @@ et relicencie le moteur en MIT. Classe : ATTESTÉ PAR L'OPÉRATEUR, non vérifi�
 encore GPL-3.0-or-later, arbre historique) ; son dépôt déclaré `github.com/gnu-in-labs/blob.in`
 répond 404. La relicence s'écrit dans le futur foyer du moteur, pas dans l'arbre historique.
 
-Suivant : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
+Consommateurs (2026-12-11, observé localement, rien de poussé) :
+- gnu6-live, branche `feature/shell-matter-in-gnu6-20261211` (`b1dcd00`) : le moteur est embarqué
+  depuis `eb18bd5`, types retirés par Node, octets épinglés dans `scripts/in-gnu6.lock.json` ;
+  l'ancienne copie (gate de régularité vide, coins qui se croisent) est retirée. verify vert,
+  e2e 34/34, QA du shell 40/41 (l'échec restant est identique sans ce changement).
+- blob.in, projet forge `gnu6/blob.in`, branche `feat/engine-import-20261211` (`1d5ad68`) : moteur
+  importé octet pour octet depuis `gnosis.OS` (`b27775a`), relicencié MIT (`1ca3f8c`), et
+  `engine/blobin-matter` rejoue le jeu de conformité v1 : profils dans 1e-6, écart de champ
+  maximal 1,4e-14, une mutation le fait rougir. Poches et oracle restent côté polygone.
+
+Suivant (avant ce passage) : brancher gnu6-live sur ce module (copie embarquée avec provenance, comme SQ-009) ; porter
 l'extrusion (donneur : decklabv3 `src/render/extrude.js`) ; côté blob.in, rejouer le jeu de
 conformité en Rust.
