@@ -91,7 +91,9 @@ describe("hot paths", () => {
     );
     mkdirSync(dirname(outputPath), { recursive: true });
     writeFileSync(outputPath, JSON.stringify(report, null, 2) + "\n");
-    process.stdout.write("IN_GNU6_TS_PROOF=" + JSON.stringify({ outputPath, side, spread: spreadStats }) + "\n");
+    process.stdout.write(
+      "IN_GNU6_TS_PROOF=" + JSON.stringify({ outputPath, side, spread: spreadStats }) + "\n",
+    );
 
     expect(side.p50Ms).toBeLessThanOrEqual(1);
     expect(side.p99Ms).toBeLessThanOrEqual(3);

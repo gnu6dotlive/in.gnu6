@@ -44,9 +44,9 @@ describe("settle thresholds", () => {
     expect(settled(entity(), pose({ position: { x: 1, y: 0 } }))).toBe(true);
     expect(settled(entity(), pose({ rotation: 0.5 }))).toBe(true);
     expect(settled(entity(), pose({ scale: { x: 1.5, y: 1 } }))).toBe(true);
-    expect(settled(entity({ velocity: { ...zeroVelocity(), linear: { x: 0.5, y: 0 } } }), pose())).toBe(
-      true,
-    );
+    expect(
+      settled(entity({ velocity: { ...zeroVelocity(), linear: { x: 0.5, y: 0 } } }), pose()),
+    ).toBe(true);
 
     // One step past each threshold: no single dimension can settle the entity.
     expect(settled(entity(), pose({ position: { x: 1 + 1e-9, y: 0 } }))).toBe(false);

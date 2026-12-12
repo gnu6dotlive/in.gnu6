@@ -82,10 +82,9 @@ describe("matter properties", () => {
   // 200 frames cost well under a second bare, and about five seconds under
   // v8 coverage. The timeout is explicit so the instrumentation cannot turn a
   // held law into a red gate (the lesson of the enumerated 300-frame proof).
-  it(
-    "every admissible frame holds the laws, and pockets never sit in the promised content",
-    { timeout: 20_000 },
-    () => {
+  it("every admissible frame holds the laws, and pockets never sit in the promised content", {
+    timeout: 20_000,
+  }, () => {
     fc.assert(
       fc.property(frame, (input) => {
         const shape = solveMatter(input);
