@@ -277,6 +277,41 @@ export function sideProfile(
   return { ...sampled, points: regularize(sampled.points, { ...settings, step: sampled.step }) };
 }
 
+/**
+ * A side sampled from a height function instead of boxes.
+ *
+ * A contributor that is not a rectangle — the Deck's inflated cards, a rounded
+ * block — is a height h(u), and the same laws apply: five probes per cell, then
+ * the fillet's closing and the round's opening on the sampled points. The
+ * result is kept at or above the raw profile: opening may only shave sampling
+ * error, never take the matter below what a contributor asked for, which is
+ * what keeps the margin true at every sample.
+ */
+export function sideProfileFromHeight(
+  height: (u: number) => number,
+  span: { u0: number; u1: number },
+  settings: { fillet: number; round: number; step?: number },
+): SideProfile {
+  const step = settings.step ?? MATTER_STEP;
+  const length = span.u1 - span.u0;
+  if (!(length > 0)) throw new RangeError("a side needs a positive span");
+  const cells = Math.max(1, Math.ceil(length / step));
+  const points = new Array<number>(cells + 1);
+  for (let index = 0; index <= cells; index += 1) {
+    const u = span.u0 + index * step;
+    let depth = 0;
+    for (const probe of PROBES) depth = Math.max(depth, height(u + probe * step));
+    points[index] = depth;
+  }
+  const regular = regularize(points, { ...settings, step });
+  return {
+    u0: span.u0,
+    u1: span.u0 + cells * step,
+    step,
+    points: regular.map((value, index) => Math.max(value, points[index] as number)),
+  };
+}
+
 /** Depth of a profile at u, linear between samples, clamped at the ends. */
 export function depthAlong(profile: SideProfile | undefined, u: number): number {
   if (!profile || profile.points.length === 0) return 0;
