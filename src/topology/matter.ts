@@ -446,8 +446,9 @@ const loopArea = (loop: readonly Vec2[]) => {
 /**
  * The matter's shape: the four regularized sides, the hole (the largest free
  * region), and the pockets — free space two chromes enclose near a corner,
- * unreachable from the hole. The SVG projection fills pockets with matter
- * (QUESTLOG MATTER-01, open question: pockets as matter or as space).
+ * unreachable from the hole. Pockets are matter (operator decision 2026-12-11,
+ * QUESTLOG MATTER-01): nothing can be placed there, so content in a pocket
+ * escapes the hole, and a projection draws only the hole.
  */
 export function solveMatter(frame: MatterFrame): MatterShape & { pockets: Vec2[][] } {
   const sides = solveSides(frame);

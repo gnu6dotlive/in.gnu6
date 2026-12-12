@@ -300,6 +300,9 @@ describe("topology · matter laws", () => {
     expect(Math.max(...pocket.map((p) => p.x))).toBeLessThan(150);
     expect(Math.max(...pocket.map((p) => p.y))).toBeLessThan(60);
     expect(checkMatter(frame, shape)).toEqual([]);
+    // a pocket is matter: content placed in it escapes the hole
+    const inPocket = { minX: 20, minY: 15, maxX: 60, maxY: 40 };
+    expect(checkMatter(frame, shape, [inPocket]).map((v) => v.law)).toEqual(["CONTENT_ESCAPES"]);
   });
 
   it("every side of an empty frame is the bare margin", () => {

@@ -1742,7 +1742,7 @@ L'oracle dual-canal matériel (contact et photodiode sur une seule horloge) est 
 
 ## MATTER-01 — la matière : un cadre que ce qui le touche découpe
 
-**État : SOURCE + LOIS PASS (25 tests, une mutation rouge par loi) / jeu de conformité v1 écrit / consommateurs non branchés / opérateur : direction décidée le 2026-12-11.**
+**État : SOURCE + LOIS PASS (25 tests, une mutation rouge par loi ; poches = matière) / jeu de conformité v1 écrit / consommateurs non branchés / opérateur : direction décidée le 2026-12-11.**
 
 Décisions de l'opérateur (2026-12-11) :
 - la matière du prototype de shell gnu6.live devient un moteur dans [in.gnu6] ; le produit garde la
@@ -1776,8 +1776,11 @@ Limites connues (ROUGE, conservées comme connaissance) :
 - le polygone approche le champ à un pas près (un coin vif est coupé en travers d'une cellule) ;
   `contentInsets` recule d'un pas pour tenir sa promesse.
 
-Questions ouvertes (à l'opérateur) :
-- les poches : matière (la projection SVG les remplit aujourd'hui) ou espace (contenu possible) ?
+Décision de l'opérateur (2026-12-11, après le premier passage) : **les poches sont de la matière**.
+Rien ne s'y pose ; un contenu placé dans une poche sort du trou (`CONTENT_ESCAPES`, test à l'appui),
+et une projection ne dessine que le trou.
+
+Question ouverte (à l'opérateur) :
 - la relicence de blob.in : le moteur ne survit que dans `gnosis.OS/engine/blob.in` (v0.14.0,
   GPL-3.0-or-later, dernière modification 2026-09-01) ; son dépôt déclaré
   `github.com/gnu-in-labs/blob.in` répond 404. Relicencier suppose que l'opérateur détient tous les
