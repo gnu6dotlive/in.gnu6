@@ -1836,3 +1836,38 @@ mouvement). La v1 du jeu est remplacée par la v2 : ses 15 traces de col et ses 
 identiques octet pour octet.
 
 Suivant : rejouer ce jeu côté blob.in ; brancher gnu6-live et decklabv3 sur ce module.
+
+## MATTER-02 — la loi apprend les cartes, les blocs arrondis, le biseau, le brut gardé
+
+**État : SOURCE + LOIS PASS (8 tests de loi, 13 de conformité v2 ; la v1 reste octet pour octet) / jeu de conformité v2 écrit / consommateurs : decklabv3 ensuite, blob.in à rejouer / suite de MATTER-01, demandée par decklabv3 Q-42 (opérateur, 2026-12-12 : « all inline »).**
+
+Pourquoi : MATTER-01 n'accepte que des boîtes plates. Le labo decklabv3 a des contributeurs courbes
+(les cartes gonflées et tournées de l'éventail, les blocs arrondis), un profil gardé au-dessus du
+brut (la marge tient à chaque échantillon) et des blocs collés aux coins ; il rendait donc sa matière
+avec sa propre loi (Q-42 : rendu agnostique, la convergence ne change que le producteur des profils).
+
+Fait (`src/topology/matter.ts`) :
+- `MatterPiece = MatterContributor | MatterCard` : la boîte gagne `round` (ses deux coins éloignés,
+  marge comprise) ; la carte `{ kind: "card", u, v, a, b, r, th }` est une boîte arrondie tournée,
+  gonflée de la marge (`cardTop`, `cardSpan`) : le contour garde la marge tout autour, pas seulement
+  à la verticale ;
+- `MatterSettings.bezel` (la profondeur là où rien ne repose ; par défaut la marge, comme en v1) et
+  `keepRaw` (le côté régularisé jamais sous le côté échantillonné) ;
+- l'oracle : `MISSED_CHROME` tient une carte, une boîte arrondie ou un côté qui garde son brut à sa
+  propre profondeur à chaque échantillon (à un pas et sa pente près) ; `PHANTOM_MATTER` se mesure au
+  biseau ;
+- coin collé : aucun cas propre. Une boîte qui dépasse le bout de son côté y garde sa profondeur, et
+  le champ ferme le coin du trou au-dessus d'elle (test à l'appui).
+
+Preuves : `tests/laws/matter-02.test.ts` (un éventail de sept cartes accepté par l'oracle ; la marge
+tenue tout autour, sur le polygone, et un test qui mord sans le gonflement ; boîte arrondie contre
+carrée ; brut gardé, et une mutation qui fait dire `MISSED_CHROME` ; biseau ; coin collé) et
+`tests/laws/matter-conformance-v2.test.ts`.
+
+Jeu de conformité : `tests/fixtures/matter-conformance.v2.json` (SHA-256
+`d6d64883bc12262c440aee3d6491a04c2ea6cac1aecf5ce60cd030c8fb19fdfb`), écrit par `scripts/matter-conformance-v2.ts` : les six cas de la v1, identiques (test à
+l'appui), et cinq cas neufs (éventail, enveloppe arrondie sous une bande, coin collé, main et fiche,
+biseau distinct de la marge). La v1 et son script restent, pour blob.in qui la rejoue.
+
+Suivant : blob.in rejoue la v2 ; decklabv3 prend ses profils de ce module (le producteur change, le
+rendu non).
