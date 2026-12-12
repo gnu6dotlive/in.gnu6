@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asEntityId } from "../../src/algebra/laws";
 import { zeroVelocity } from "../../src/dynamics/math";
 import { FixedStepClock } from "../../src/dynamics/clock";
+import type { SceneEntity } from "../../src/algebra/types";
 import { SceneEngine } from "../../src/scene/engine";
 
 function createMovingScene(): { engine: SceneEngine; id: ReturnType<typeof asEntityId> } {
@@ -91,5 +92,59 @@ describe("MQ-03 deterministic scene time", () => {
     expect(() => clock.advance(engine, -1)).toThrow("elapsed");
     expect(() => clock.advance(engine, Number.NaN)).toThrow("elapsed");
     expect(engine.snapshot().time).toBe(0);
+  });
+
+  it("holds a stiff spring at the longest allowed frame", () => {
+    // 600 N/m, critical: ω²·dt² = 2.6 over 1/15 s. The Euler step diverged and
+    // drove the scale negative; the analytic propagator holds for any dt.
+    const id = asEntityId("stiff");
+    const engine = new SceneEngine();
+    engine.mutate({
+      add: [
+        {
+          id,
+          role: "card",
+          pose: { position: { x: 0, y: 0 }, rotation: 0, scale: { x: 3, y: 3 } },
+          velocity: zeroVelocity(),
+          shape: { kind: "rect", width: 72, height: 112, radius: 12 },
+          z: 0,
+          visible: true,
+          parent: null,
+        },
+      ],
+    });
+    engine.setTarget({
+      entityId: id,
+      pose: { position: { x: 0, y: 0 }, rotation: 0, scale: { x: 1, y: 1 } },
+      spring: { stiffness: 600, damping: 49, mass: 1 },
+    });
+
+    let previous = 3;
+    for (let frame = 0; frame < 40; frame += 1) {
+      const entity = engine.step(1 / 15).entities.get(id);
+      const scale = entity?.pose.scale.x as number;
+      expect(Number.isFinite(scale)).toBe(true);
+      expect(scale).toBeGreaterThan(0);
+      // critically damped: it approaches its target without crossing it
+      expect(scale).toBeLessThanOrEqual(previous);
+      previous = scale;
+    }
+    expect(previous).toBeLessThan(1.05);
+  });
+
+  it("two half steps are one whole step (the semigroup)", () => {
+    const half = createMovingScene();
+    const whole = createMovingScene();
+    for (let i = 0; i < 20; i += 1) {
+      half.engine.step(1 / 120);
+      half.engine.step(1 / 120);
+      whole.engine.step(1 / 60);
+    }
+    const a = half.engine.snapshot().entities.get(half.id) as SceneEntity;
+    const b = whole.engine.snapshot().entities.get(whole.id) as SceneEntity;
+    expect(a.pose.position.x).toBeCloseTo(b.pose.position.x, 6);
+    expect(a.pose.rotation).toBeCloseTo(b.pose.rotation, 6);
+    expect(a.pose.scale.x).toBeCloseTo(b.pose.scale.x, 6);
+    expect(a.velocity.linear.x).toBeCloseTo(b.velocity.linear.x, 6);
   });
 });

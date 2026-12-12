@@ -18,6 +18,8 @@ import {
   sampleSide,
   selfIntersections,
   solveMatter,
+  sideProfile,
+  sideProfileFromHeight,
 } from "../../src/topology/matter";
 
 /** Deterministic frames: a linear congruential generator, seeded. */
@@ -317,5 +319,23 @@ describe("topology · matter laws", () => {
     for (const name of MATTER_SIDES)
       expect(new Set(shape.sides[name].points)).toEqual(new Set([8]));
     expect(checkMatter(frame, shape)).toEqual([]);
+  });
+
+  it("a height function is sampled by the same law as boxes, and never below it", () => {
+    const settings = { fillet: 8, round: 8, step: 1.5 };
+    const flat = (u: number) => (u >= 100 && u <= 220 ? 40 : 0);
+    const fromHeight = sideProfileFromHeight(flat, { u0: 60, u1: 260 }, settings);
+    const fromBoxes = sideProfile([{ u0: 100, u1: 220, edge: 32 }], { u0: 60, u1: 260 }, {
+      margin: 8,
+      fillet: 8,
+      round: 8,
+    });
+    const peak = (profile: { points: readonly number[] }) => Math.max(...profile.points);
+    expect(peak(fromHeight)).toBeCloseTo(peak(fromBoxes), 6);
+    // the clamp: no sample of the regularized profile falls below the raw one
+    const raw = sideProfileFromHeight(flat, { u0: 60, u1: 260 }, { ...settings, fillet: 0, round: 0 });
+    for (let i = 0; i < fromHeight.points.length; i += 1) {
+      expect(fromHeight.points[i] as number).toBeGreaterThanOrEqual(raw.points[i] as number);
+    }
   });
 });
