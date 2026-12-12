@@ -1,6 +1,7 @@
 node_modules/
 coverage/
 dist/
+!dist/in-gnu6.js
 .tmp/
 test-results/
 playwright-report/
