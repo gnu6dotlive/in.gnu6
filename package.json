@@ -20,14 +20,20 @@
     "test:performance:core": "vitest run --config vitest.performance.config.ts",
     "test:performance:browser": "node benchmarks/mq14-browser.mjs",
     "test:performance": "npm run test:performance:core && npm run test:performance:browser",
-    "build:lib": "vite build --config vite.lib.config.ts"
+    "build:lib": "vite build --config vite.lib.config.ts",
+    "coverage": "vitest run --coverage --coverage.reporter=text --coverage.reporter=json-summary",
+    "mutate": "stryker run"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
     "@playwright/test": "1.63.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.4",
+    "@vitest/coverage-v8": "^4.1.11",
     "fast-check": "^4.11.0",
     "playwright": "1.63.0",
+    "tinybench": "^6.2.5",
     "typescript": "6.0.3",
     "vite": "8.3.3",
     "vitest": "4.1.11"
