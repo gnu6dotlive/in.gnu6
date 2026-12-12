@@ -1,0 +1,42 @@
+{
+  "schema": "in.gnu6/ts-proof-budgets/1",
+  "gitHead": "ed5a769113378e3baf9f3c5280dd24372102ea2f",
+  "treeStatus": "M .gitignore\n M docs/evidence/assets/mq-14-core-envelope.json\n M package-lock.json\n M package.json\n?? docs/evidence/assets/ts-proof-20261212.json\n?? docs/evidence/ts-proof-20261212.md\n?? stryker.config.json\n?? tests/laws/matter-properties.test.ts\n?? tests/model/engine-transactions.test.ts\n?? tests/model/settle-and-shape-contract.test.ts\n?? tests/performance/hot-paths.perf.ts",
+  "instrument": {
+    "node": "v26.15.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700F",
+    "logicalCpuCount": 20,
+    "totalMemoryBytes": 33419972608
+  },
+  "methodology": {
+    "unit": "milliseconds-per-operation, tinybench latency",
+    "note": "Development-host characterization. Budgets are regression guards with a wide margin, not claims about other machines."
+  },
+  "budgets": {
+    "sideProfile": {
+      "p50Ms": 1,
+      "p99Ms": 3
+    },
+    "layoutCardSpread120": {
+      "p50Ms": 0.02,
+      "p99Ms": 0.05
+    }
+  },
+  "measured": {
+    "sideProfile": {
+      "name": "sideProfile",
+      "p50Ms": 0.4434489999999869,
+      "p99Ms": 0.6410945999999602,
+      "throughput": 2210.6698391473487
+    },
+    "layoutCardSpread120": {
+      "name": "layoutCardSpread/120",
+      "p50Ms": 0.004440000000158761,
+      "p99Ms": 0.009605999999985244,
+      "throughput": 225150.1397253028
+    }
+  },
+  "sink": 26855616
+}
