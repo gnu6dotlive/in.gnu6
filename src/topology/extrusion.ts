@@ -26,25 +26,26 @@ import type { MatterContributor } from "./matter";
 export type ExtrusionStyle = "together" | "depthFirst" | "alongFirst";
 export const EXTRUSION_STYLES: readonly ExtrusionStyle[] = ["together", "depthFirst", "alongFirst"];
 
-/** A place along one side: the neck spans [a, b], the depth runs into the frame. */
-export interface ExtrusionPlace {
-  a: number;
-  b: number;
-  depth: number;
+/** Which keys run along the side, and which one runs into the frame. */
+export interface ExtrusionKeys<K extends string> {
+  along: readonly K[];
+  depth: K;
 }
 
-export interface ExtrusionFrame extends ExtrusionPlace {
+/** A place: one number per key. */
+export type Place<K extends string> = Record<K, number>;
+
+/** The simplest place along one side: the neck spans [a, b], the depth runs into the frame. */
+export type ExtrusionPlace = Place<"a" | "b" | "depth">;
+export const NECK_KEYS: ExtrusionKeys<"a" | "b" | "depth"> = { along: ["a", "b"], depth: "depth" };
+
+export type ExtrusionFrame<K extends string = "a" | "b" | "depth"> = Place<K> & {
   settled: boolean;
   /** Opening, and arrived. */
   grown: boolean;
   /** Closing, and back whole: the surface may go. */
   gone: boolean;
-}
-
-const KEYS = ["a", "b", "depth"] as const;
-type Key = (typeof KEYS)[number];
-const ALONG: readonly Key[] = ["a", "b"];
-const DEPTH: readonly Key[] = ["depth"];
+};
 
 /** A staged group starts once the leading one has come this far, from 0 to 1. */
 export const EXTRUSION_STAGE = 0.6;
@@ -53,38 +54,52 @@ export const EXTRUSION_EPSILON = 0.25;
 /** A target that moves less than this is the same target: it does not restart the staging. */
 const SAME_TARGET = 0.25;
 
-export class Extrusion {
-  private readonly springs: Record<Key, AnalyticSpring>;
-  src: ExtrusionPlace;
-  dst: ExtrusionPlace;
+const copy = <K extends string>(keys: readonly K[], place: Place<K>): Place<K> => {
+  const out = {} as Place<K>;
+  for (const k of keys) out[k] = place[k];
+  return out;
+};
+
+/**
+ * An extrusion over any keys: a surface with a neck at its source and a body
+ * farther along (an envelope) has four keys along the side and one depth.
+ */
+export class Extrusion<K extends string = "a" | "b" | "depth"> {
+  readonly keys: ExtrusionKeys<K>;
+  private readonly all: readonly K[];
+  private readonly springs: Record<K, AnalyticSpring>;
+  src: Place<K>;
+  dst: Place<K>;
   closing = false;
-  private from: ExtrusionPlace;
+  private from: Place<K>;
 
-  constructor(src: ExtrusionPlace, dst: ExtrusionPlace, config: SpringConfig) {
-    this.springs = {
-      a: new AnalyticSpring(config, src.a, EXTRUSION_EPSILON),
-      b: new AnalyticSpring(config, src.b, EXTRUSION_EPSILON),
-      depth: new AnalyticSpring(config, src.depth, EXTRUSION_EPSILON),
-    };
-    this.src = { ...src };
-    this.dst = { ...dst };
-    this.from = { ...src };
+  constructor(src: Place<K>, dst: Place<K>, config: SpringConfig, keys?: ExtrusionKeys<K>) {
+    this.keys = keys ?? (NECK_KEYS as unknown as ExtrusionKeys<K>);
+    this.all = [...this.keys.along, this.keys.depth];
+    if (new Set(this.all).size !== this.all.length)
+      throw new RangeError("an extrusion's keys are distinct");
+    this.springs = {} as Record<K, AnalyticSpring>;
+    for (const k of this.all)
+      this.springs[k] = new AnalyticSpring(config, src[k], EXTRUSION_EPSILON);
+    this.src = copy(this.all, src);
+    this.dst = copy(this.all, dst);
+    this.from = copy(this.all, src);
   }
 
-  current(): ExtrusionPlace {
-    return { a: this.springs.a.value, b: this.springs.b.value, depth: this.springs.depth.value };
+  current(): Place<K> {
+    const out = {} as Place<K>;
+    for (const k of this.all) out[k] = this.springs[k].value;
+    return out;
   }
 
-  velocity(): ExtrusionPlace {
-    return {
-      a: this.springs.a.velocity,
-      b: this.springs.b.velocity,
-      depth: this.springs.depth.velocity,
-    };
+  velocity(): Place<K> {
+    const out = {} as Place<K>;
+    for (const k of this.all) out[k] = this.springs[k].velocity;
+    return out;
   }
 
   /** A new place to stand, a new footprint, or the way home: every key keeps its motion. */
-  retarget(next: { src?: ExtrusionPlace; dst?: ExtrusionPlace; closing?: boolean }): this {
+  retarget(next: { src?: Place<K>; dst?: Place<K>; closing?: boolean }): this {
     const src = next.src ?? this.src;
     const dst = next.dst ?? this.dst;
     const closing = next.closing ?? this.closing;
@@ -92,22 +107,29 @@ export class Extrusion {
     const goalAfter = closing ? src : dst;
     const turned =
       closing !== this.closing ||
-      KEYS.some((k) => Math.abs(goalAfter[k] - goalBefore[k]) > SAME_TARGET);
-    this.src = { ...src };
-    this.dst = { ...dst };
+      this.all.some((k) => Math.abs(goalAfter[k] - goalBefore[k]) > SAME_TARGET);
+    this.src = copy(this.all, src);
+    this.dst = copy(this.all, dst);
     if (turned) this.from = this.current();
     this.closing = closing;
     return this;
   }
 
+  /** Stand at a place at once, at rest: a surface that changes without moving (no glide). */
+  jump(place: Place<K>): this {
+    for (const k of this.all) this.springs[k].snap(place[k]);
+    this.from = copy(this.all, place);
+    return this;
+  }
+
   setConfig(config: SpringConfig): this {
     if (!validSpring(config)) throw new RangeError("a spring needs positive stiffness and mass");
-    for (const k of KEYS) this.springs[k].config = config;
+    for (const k of this.all) this.springs[k].config = config;
     return this;
   }
 
   /** How far a group of keys has come from where it turned, toward `to`, from 0 to 1. */
-  private progress(keys: readonly Key[], to: ExtrusionPlace): number {
+  private progress(keys: readonly K[], to: Place<K>): number {
     let left = 0;
     let whole = 0;
     for (const k of keys) {
@@ -118,11 +140,12 @@ export class Extrusion {
   }
 
   /** One frame: the targets by the style, then every spring by `dt` seconds. */
-  step(dt: number, options: { style?: ExtrusionStyle; reduced?: boolean } = {}): ExtrusionFrame {
+  step(dt: number, options: { style?: ExtrusionStyle; reduced?: boolean } = {}): ExtrusionFrame<K> {
     const style = options.style ?? "together";
     const reduced = options.reduced ?? false;
     const goal = this.closing ? this.src : this.dst;
     const home = this.closing ? this.dst : this.src;
+    const { along, depth } = this.keys;
     // opening, the leading group goes first; closing, the other one leads back
     const lead =
       style === "depthFirst"
@@ -136,13 +159,14 @@ export class Extrusion {
           : null;
     let alongTo = goal;
     let depthTo = goal;
-    if (lead === "depth" && this.progress(DEPTH, goal) < EXTRUSION_STAGE) alongTo = home;
-    if (lead === "along" && this.progress(ALONG, goal) < EXTRUSION_STAGE) depthTo = home;
-    this.springs.a.aim(alongTo.a);
-    this.springs.b.aim(alongTo.b);
-    this.springs.depth.aim(depthTo.depth);
-    for (const k of KEYS) this.springs[k].advance(dt, reduced);
-    const settled = KEYS.every((k) => this.springs[k].settled && this.springs[k].value === goal[k]);
+    if (lead === "depth" && this.progress([depth], goal) < EXTRUSION_STAGE) alongTo = home;
+    if (lead === "along" && this.progress(along, goal) < EXTRUSION_STAGE) depthTo = home;
+    for (const k of along) this.springs[k].aim(alongTo[k]);
+    this.springs[depth].aim(depthTo[depth]);
+    for (const k of this.all) this.springs[k].advance(dt, reduced);
+    const settled = this.all.every(
+      (k) => this.springs[k].settled && this.springs[k].value === goal[k],
+    );
     return {
       ...this.current(),
       settled,

@@ -1822,10 +1822,17 @@ conformité en Rust.
 Limite constatée : un col plus étroit que 2·arrondi est la limite connue de MATTER-01
 (`MISSED_CHROME`), pas un défaut de l'extrusion ; le test l'écarte explicitement.
 
-Jeu de conformité : `tests/fixtures/extrusion-conformance.v1.json` (SHA-256
-`dde261b8d39cd61ea9929cd00fef23a18e9547c69e83f3ccd2d59b4a9a415d03`), construit par
+Jeu de conformité : `tests/fixtures/extrusion-conformance.v2.json` (SHA-256
+`8b3c14db7fa200dbe38296aab595f63e8ba049a62eb303889967fd71bb8fbdd4`), construit par
 `tests/fixtures/extrusion-conformance.ts` : 5 ressorts (sous-, critique, sur-amorti, re-visés en
-cours de route) et 15 extrusions (3 styles × 5 ressorts ; fermées à l'image 10, rouvertes à
-l'image 18), image par image. Tolérance inter-langage 1e-6.
+cours de route) et 24 extrusions — 15 cols (3 styles × 5 ressorts) et 9 enveloppes à cinq clés
+(col au module, corps plus loin, profondeur) — fermées à l'image 10, rouvertes à l'image 18,
+image par image. Tolérance inter-langage 1e-6.
+
+Correction (2026-12-11) : le premier portage avait figé les clés (`a`, `b`, `depth`) et ne
+pouvait pas porter l'enveloppe du shell, qui en a cinq ; le donneur, lui, prenait des clés libres.
+`Extrusion` prend maintenant ses clés (cols par défaut) et gagne `jump` (se tenir à une place sans
+mouvement). La v1 du jeu est remplacée par la v2 : ses 15 traces de col et ses 5 ressorts y sont
+identiques octet pour octet.
 
 Suivant : rejouer ce jeu côté blob.in ; brancher gnu6-live et decklabv3 sur ce module.

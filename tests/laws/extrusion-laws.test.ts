@@ -14,6 +14,7 @@ import {
   type ExtrusionFrame,
   type ExtrusionStyle,
   extrusionContributor,
+  NECK_KEYS,
 } from "../../src/topology/extrusion";
 import { checkMatter, type MatterFrame, solveMatter } from "../../src/topology/matter";
 
@@ -223,6 +224,48 @@ describe("topology · extrusion laws", () => {
       const neck = Math.abs(f.b - f.a);
       if (neck >= 2 * frame.settings.round + 6) expect(laws).toEqual([]);
     });
+  });
+
+  it("an envelope (a neck at its source, a body farther along) extrudes over five keys", () => {
+    const keys = { along: ["ma", "mb", "ba", "bb"], depth: "depth" } as const;
+    const foot = { ma: 200, mb: 216, ba: 200, bb: 216, depth: 0 };
+    const open = { ma: 180, mb: 236, ba: 120, bb: 420, depth: 260 };
+    for (const style of EXTRUSION_STYLES) {
+      const x = new Extrusion(foot, open, CONFIGS.breath as SpringConfig, {
+        along: [...keys.along],
+        depth: keys.depth,
+      });
+      let early: ReturnType<typeof x.step> | undefined;
+      let frame = x.step(0, { style });
+      for (let i = 0; i < 900 && !frame.settled; i += 1) {
+        frame = x.step(1 / 60, { style });
+        if (i === 3) early = frame;
+      }
+      expect(frame.grown, style).toBe(true);
+      expect(x.current()).toEqual(open);
+      if (style === "depthFirst") expect(early && early.bb - early.ba < 60).toBe(true);
+      if (style === "alongFirst") expect(early && early.depth < 60).toBe(true);
+      x.retarget({ closing: true });
+      for (let i = 0; i < 900 && !frame.gone; i += 1) frame = x.step(1 / 60, { style });
+      expect(x.current()).toEqual(foot);
+    }
+  });
+
+  it("jump stands at a place at once, at rest; keys must be distinct", () => {
+    const x = new Extrusion(SRC, DST, CONFIGS.quick as SpringConfig);
+    for (let i = 0; i < 4; i += 1) x.step(1 / 60);
+    x.retarget({ dst: { a: 0, b: 500, depth: 200 } }).jump({ a: 0, b: 500, depth: 200 });
+    expect(x.current()).toEqual({ a: 0, b: 500, depth: 200 });
+    expect(x.velocity()).toEqual({ a: 0, b: 0, depth: 0 });
+    expect(x.step(1 / 60).grown).toBe(true);
+    expect(
+      () =>
+        new Extrusion(SRC, DST, CONFIGS.quick as SpringConfig, {
+          along: ["a", "a"],
+          depth: "depth",
+        }),
+    ).toThrow(RangeError);
+    expect(NECK_KEYS.along).toEqual(["a", "b"]);
   });
 
   it("content is clipped to the drawn matter, uncovered in place or carried by its edge", () => {
