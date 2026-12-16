@@ -17,3 +17,40 @@ check:
     - npm run lint
     - npm run typecheck
     - npm test
+
+# The engine tests its consumer before main (gnu6/in.gnu6#10). The candidate
+# checkout of in.gnu6 stands beside desk exactly where desk's `file:../in.gnu6`
+# dependency expects it; desk's own CI proves the pinned engine, this job proves
+# the candidate engine against desk's main. Blocking on purpose: a breaking
+# engine change reaches main only with its consumer green.
+consumer-desk:
+  stage: check
+  image: node:24-bookworm
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - |
+      DESK="http://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab/gnu6/desk.git"
+      if [ -d ../desk/.git ]; then
+        git -C ../desk remote set-url origin "$DESK"
+        git -C ../desk fetch --quiet --prune origin
+      else
+        git clone --quiet --filter=blob:none "$DESK" ../desk
+      fi
+      git -C ../desk checkout --quiet --force --detach origin/main
+    # desk's contract suite reads the portal fixtures at the commit portal.json
+    # pins, from the sibling clone (gnu6/desk#16).
+    - |
+      PORTAL="http://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab/gnu6/portal.git"
+      if [ -d ../in-gnu6-live/.git ]; then
+        git -C ../in-gnu6-live remote set-url origin "$PORTAL"
+        git -C ../in-gnu6-live fetch --quiet --prune origin
+      else
+        git clone --quiet --filter=blob:none --no-checkout "$PORTAL" ../in-gnu6-live
+      fi
+      git -C ../in-gnu6-live cat-file -e "$(node -p "require('../desk/portal.json').commit")^{commit}"
+  script:
+    - cd ../desk
+    - npm ci --no-audit --no-fund
+    - npm test
+    - npm run build
